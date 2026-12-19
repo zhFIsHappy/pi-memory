@@ -1,0 +1,111 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pi_memory import notes, projects
+
+NOTE = "---\ndate: 2026-12-01\nproject: /p\ntags: [a, b]\n# odd line\n---\n\n# Title\n\nBody\n"
+
+
+class NoteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.path = self.dir / "2026-12-01 1230 topic.md"
+        self.path.write_bytes(NOTE.encode())
+
+    def test_load(self):
+        n = notes.load_note(self.path)
+        self.assertEqual((n.meta["project"], n.meta["tags"]), ("/p", "[a, b]"))
+        self.assertEqual(n.body, "\n# Title\n\nBody\n")
+        self.assertEqual(n.when.strftime("%Y-%m-%d %H:%M"), "2026-12-01 12:30")
+        self.assertIsNotNone(n.when.tzinfo)
+
+    def test_no_date_prefix_or_invalid_date_has_no_time(self):
+        for name in ("idea.md", "2026-99-01 1230 x.md"):
+            p = self.dir / name
+            p.write_text("no frontmatter")
+            n = notes.load_note(p)
+            self.assertEqual((n.when, n.meta, n.body), (None, {}, "no frontmatter"))
+
+    def test_set_meta_preserves_rest(self):
+        notes.set_meta(self.path, {"session_id": "abc"})
+        notes.set_meta(self.path, {"session_id": "abc"})
+        raw = self.path.read_bytes()
+        self.assertEqual(raw.count(b"session_id"), 1)
+        self.assertEqual(raw.replace(b"session_id: abc\n", b""), NOTE.encode())
+
+    def test_set_meta_fills_empty_key_and_keeps_crlf(self):
+        crlf = NOTE.replace("# odd line", "session_id:").replace("\n", "\r\n")
+        self.path.write_bytes(crlf.encode())
+        notes.set_meta(self.path, {"session_id": "abc"})
+        self.assertEqual(self.path.read_bytes(),
+                         crlf.replace("session_id:", "session_id: abc").encode())
+
+    def test_set_meta_creates_frontmatter(self):
+        self.path.write_text("just text\n")
+        notes.set_meta(self.path, {"session_id": "abc"})
+        self.assertEqual(self.path.read_text(), "---\nsession_id: abc\n---\njust text\n")
+
+    def test_checkable_text_excludes_corrections(self):
+        before = notes.checkable_text(notes.load_note(self.path))
+        with open(self.path, "a") as f:
+            f.write("\n## Corrections\n\n- x\n")
+        self.assertEqual(notes.checkable_text(notes.load_note(self.path)), before)
+        with open(self.path, "a") as f:
+            f.write("\n## Later\nnew\n")
+        self.assertIn("new", notes.checkable_text(notes.load_note(self.path)))
+
+    def test_list_newest_first(self):
+        (self.dir / "2026-12-03 0900 b.md").write_text("b")
+        (self.dir / "undated.md").write_text("u")
+        self.assertEqual([n.path.name for n in notes.list_notes(self.dir)],
+                         ["2026-12-03 0900 b.md", self.path.name, "undated.md"])
+
+
+class ProjectTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        for d in (".git", "a/sub", "b", "repo/.git", "repo/src", "repo/docs"):
+            (self.home / d).mkdir(parents=True)
+        patch = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def same(self, a, b):
+        return projects.same_project(str(self.home / a), str(self.home / b))
+
+    def test_home_git_repo_does_not_merge_projects(self):
+        self.assertFalse(self.same("a", "b"))
+        self.assertFalse(self.same("", "a"))
+        self.assertTrue(self.same("", ""))
+        self.assertTrue(self.same("a", "a/sub"))
+        self.assertFalse(self.same("a/sub", "a"))
+
+    def test_same_repo_from_any_folder(self):
+        self.assertTrue(self.same("repo/src", "repo/docs"))
+        self.assertEqual(projects.project_root(str(self.home / "repo/src")), self.home / "repo")
+
+    def test_project_with_prose_or_missing_dir(self):
+        self.assertFalse(projects.same_project("/x/y (cwd at end; not code)", "/x/y"))
+        self.assertFalse(projects.same_project("", str(self.home)))
+        self.assertTrue(projects.same_project("/gone/dir", "/gone/dir"))
+
+    def test_recorded_path_that_is_not_absolute_is_no_project(self):
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.home / "repo")
+        for recorded in ("some project (gone)", ".", "src", None):
+            with self.subTest(recorded=recorded):
+                self.assertFalse(projects.same_project(recorded, str(self.home / "repo")))
+        self.assertTrue(projects.same_project(str(self.home / "repo"), "src"))
+        self.assertTrue(projects.same_project("~/repo", "src"))
+
+
+if __name__ == "__main__":
+    unittest.main()
