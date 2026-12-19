@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-DEFAULT_PATH = "~/.config/pi-memory/config.json"
 MIN_CHUNK_CHARS = 1000
 
 
@@ -30,10 +29,27 @@ class Config:
     judge: ModelSpec
     chunk_chars: int
     audit_every: int
+    wiki_dir: Optional[Path] = None
+    old_after_days: int = 60
+
+
+def config_path() -> Path:
+    if os.environ.get("MEM_CONFIG"):
+        return Path(os.environ["MEM_CONFIG"]).expanduser()
+    base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return Path(base).expanduser() / "pi-memory" / "config.json"
+
+
+def vault_wiki(notes_dir: Path) -> Optional[Path]:
+    """Wiki/ at the root of the Obsidian vault that holds the notes, if they are in one."""
+    for folder in [notes_dir] + list(notes_dir.parents):
+        if (folder / ".obsidian").is_dir():
+            return folder / "Wiki"
+    return None
 
 
 def load_config(path: Optional[Path] = None) -> Config:
-    path = Path(path or os.environ.get("MEM_CONFIG") or DEFAULT_PATH).expanduser()
+    path = Path(path).expanduser() if path else config_path()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -56,11 +72,16 @@ def load_config(path: Optional[Path] = None) -> Config:
             judge=ModelSpec(data["judge"]["model"], data["judge"]["thinking"]),
             chunk_chars=int(data["chunk_chars"]),
             audit_every=int(data["audit_every"]),
+            old_after_days=int(data.get("old_after_days", 60)),
         )
+        config.wiki_dir = Path(data["wiki_dir"]).expanduser() if data.get("wiki_dir") \
+            else vault_wiki(config.notes_dir)
     except KeyError as e:
         raise ConfigError("Config file is missing %s: %s" % (e.args[0], path))
     if config.runner not in ("claude", "pi"):
         raise ConfigError("runner must be claude or pi, not %s" % config.runner)
+    if config.wiki_dir and config.wiki_dir.resolve() == config.notes_dir.resolve():
+        raise ConfigError("wiki_dir must not be the same folder as notes_dir: %s" % config.wiki_dir)
     if config.chunk_chars < MIN_CHUNK_CHARS:
         raise ConfigError("chunk_chars must be at least %d, not %d" % (MIN_CHUNK_CHARS, config.chunk_chars))
     return config

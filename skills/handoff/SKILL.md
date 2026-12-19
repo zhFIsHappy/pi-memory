@@ -13,7 +13,7 @@ Adapted from mattpocock/skills `handoff` (MIT).
 
 ## Where it goes
 
-- Folder: `notes_dir` in `~/.config/pi-memory/config.json` (create if missing).
+- Folder: the output of `mem config notes_dir`. If that fails, ask the user where to save; never guess a folder.
 - Filename: `YYYY-MM-DD HHmm <short topic>.md` (local time).
 - Write the file directly with the write tool. The Obsidian CLI is optional; never depend on Obsidian running.
 

@@ -4,7 +4,7 @@ import json
 import re
 from unittest import mock
 
-from pi_memory import cli, config, dream, notes, report
+from pi_memory import cli, config, dream, expire, notes, report
 from pi_memory.runner import ModelError
 from tests.helpers import START, append_messages, msg, write_session
 from tests.test_cli import CliCase
@@ -19,7 +19,8 @@ class FakeModel:
 
     def __call__(self, cfg, spec, system, prompt):
         kind = {dream.READER_PROMPT: "read", dream.JUDGE_PROMPT: "judge",
-                dream.AUDIT_PROMPT: "audit", dream.DRAFT_PROMPT: "draft"}[system]
+                dream.AUDIT_PROMPT: "audit", dream.DRAFT_PROMPT: "draft",
+                expire.PROMPT: "expire"}[system]
         self.calls.append(kind)
         self.prompts.append(prompt)
         if any(word in prompt for word in self.fail_on):
@@ -30,6 +31,8 @@ class FakeModel:
         if kind == "judge":
             return [{"note_text": "port is 80", "correction": "port is 90",
                      "evidence": "now port 90", "loc": "L4"}]
+        if kind == "expire":
+            return []
         if kind == "audit":
             return self.audit
         return [{"title": "Port/work: v1", "markdown": "## Goal\n\nMove port"}]

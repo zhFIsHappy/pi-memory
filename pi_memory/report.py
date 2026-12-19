@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
-from .notes import atomic_write, read_raw
+from .notes import atomic_write, read_raw, set_status
 
 _SECTION = re.compile(r"^## Corrections[ \t]*\r?$.*?(?=^## |\Z)", re.S | re.M)
 
@@ -47,7 +47,8 @@ class Report:
                      "jobs": [], "findings": []}
 
     def add_job(self, kind, session, note) -> dict:
-        entry = {"kind": kind, "session": session.id, "session_file": str(session.path),
+        entry = {"kind": kind, "session": session.id if session else None,
+                 "session_file": str(session.path) if session else None,
                  "note": str(note.path) if note else None, "status": "running"}
         self.data["jobs"].append(entry)
         return entry
@@ -57,7 +58,8 @@ class Report:
             self.data["findings"].append({
                 "id": len(self.data["findings"]) + 1, "note": str(note_path), "source": source,
                 "note_text": f.note_text, "correction": f.correction,
-                "evidence": f.evidence, "loc": f.loc, "verified": f.verified})
+                "evidence": f.evidence, "loc": f.loc, "verified": f.verified,
+                "status": f.status, "by": f.by})
 
     def save(self) -> None:
         atomic_write(self.path, json.dumps(self.data, ensure_ascii=False, indent=1))
@@ -73,6 +75,10 @@ def render(data: dict) -> str:
             out.extend(["## " + title, ""] + lines + [""])
 
     def finding(f: dict) -> str:
+        if f.get("status"):
+            return "%d. **%s** → %s\n   - Why: %s\n   - Evidence: “%s” %s%s" % (
+                f["id"], Path(f["note"]).stem, f["status"], _line(f["correction"]),
+                _line(f["evidence"]), _line(f["loc"]), _mark(f))
         return "%d. **%s**\n   - Original: %s\n   - Correction: %s\n   - Evidence: “%s” %s%s" % (
             f["id"], Path(f["note"]).stem, _line(f["note_text"]), _line(f["correction"]),
             _line(f["evidence"]), _line(f["loc"]), _mark(f))
@@ -87,6 +93,9 @@ def render(data: dict) -> str:
     section("Found by the audit, missed by the normal check", [finding(f) for f in findings if f["source"] == "audit"])
     section("Same statement, corrected differently by the audit (only written if you pick the number)",
             [finding(f) for f in findings if f["source"] == "audit_same"])
+    section("Outdated by a newer note", [finding(f) for f in findings if f["source"] == "newer"])
+    section("Notes to close (only written if you pick the number)",
+            [finding(f) for f in findings if f["source"] == "status"])
     section("Candidates not adopted (reported by the reader, not used by the judge)", [
         "- **%s**: %s (“%s” %s)" % (Path(j["note"]).stem, _line(c.get("claim")),
                                    _line(c.get("quote")), _line(c.get("loc")))
@@ -103,13 +112,16 @@ def render(data: dict) -> str:
 
 
 def apply(report_path: Path, only: Optional[List[int]] = None) -> int:
-    """Append chosen corrections to their notes. Existing text is never changed."""
+    """Append chosen corrections to their notes, or set their status. Body text is never changed."""
     data = json.loads(Path(report_path).read_text(encoding="utf-8"))
     today, written = datetime.now().strftime("%Y-%m-%d"), 0
     for f in data["findings"]:
         path = Path(f["note"])
-        wanted = f["source"] != "audit_same" if only is None else f["id"] in only
+        wanted = f["source"] not in ("audit_same", "status") if only is None else f["id"] in only
         if not wanted or not path.exists():
+            continue
+        if f.get("status"):
+            written += set_status(path, f["status"], Path(f["by"]) if f["status"] == "superseded" else None)
             continue
         raw = read_raw(path)
         newline = "\r\n" if "\r\n" in raw else "\n"

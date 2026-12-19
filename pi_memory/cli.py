@@ -2,17 +2,36 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-from . import dream, link, notes, projects, report, runner, sessions
-from .config import Config, ConfigError, check_folders, load_config
+from . import dream, link, notes, projects, report, runner, sessions, wiki
+from .expire import CLOSED
+from .config import Config, ConfigError, ModelSpec, check_folders, config_path, load_config
 
 CONTEXT = 80
 
 
 def _date(note: notes.Note) -> str:
     return note.when.strftime("%Y-%m-%d %H:%M") if note.when else "(no date)"
+
+
+def _age(note: notes.Note) -> int:
+    """Days since the note was written."""
+    return (datetime.now().astimezone() - note.when).days if note.when else 0
+
+
+def _confirm(args) -> Optional[int]:
+    """None to go ahead, otherwise the exit code."""
+    if args.dry_run:
+        return 0
+    if args.yes:
+        return None
+    if not sys.stdin.isatty():
+        print("Not started. Run again with --yes to confirm.", file=sys.stderr)
+        return 2
+    return None if input("Start? [y/N] ").strip().lower() in ("y", "yes") else 0
 
 
 def cmd_link(cfg: Config, args) -> int:
@@ -42,8 +61,19 @@ def cmd_notes(cfg: Config, args) -> int:
              if projects.same_project(n.meta.get("project", ""), args.cwd)]
     if not found:
         print("No notes for this project yet.")
-    for n in found:
-        print("%s  [%s]  %s\n  %s" % (_date(n), n.meta.get("status", "?"), n.path.stem, n.path))
+    closed = [n for n in found if n.meta.get("status") in CLOSED]
+    for n in found if args.all else [n for n in found if n not in closed]:
+        age = _age(n)
+        old = ", %d days old, check that it is still true" % age \
+            if age > cfg.old_after_days and n not in closed else ""
+        print("%s  [%s%s]  %s\n  %s" % (_date(n), n.meta.get("status", "?"), old, n.path.stem, n.path))
+    if closed and not args.all:
+        print("Hidden because they are done or superseded: %d. Show them with mem notes --all" % len(closed))
+    pages = wiki.pages_about(cfg, [str(n.path) for n in found])
+    if pages:
+        print("Wiki pages drawing on these notes:")
+        for path in pages:
+            print("  %s" % path)
     return 0
 
 
@@ -86,17 +116,13 @@ def cmd_dream(cfg: Config, args) -> int:
     if not jobs:
         print("Nothing to do.")
         return 0
-    checks = sum(j.kind == "check" for j in jobs)
-    print("Notes to check: %d, notes to draft: %d. About %d characters of session text will be sent through %s." % (
-        checks, len(jobs) - checks, sum(len(m.text) for j in jobs for m in j.messages), cfg.runner))
-    if args.dry_run:
-        return 0
-    if not args.yes:
-        if not sys.stdin.isatty():
-            print("Not started. Run again with --yes to confirm.", file=sys.stderr)
-            return 2
-        if input("Start? [y/N] ").strip().lower() not in ("y", "yes"):
-            return 0
+    count = {k: sum(j.kind == k for j in jobs) for k in ("check", "draft", "expire")}
+    print("Notes to check: %d, notes to draft: %d, notes to compare with older ones: %d. "
+          "About %d characters of session and note text will be sent through %s." % (
+              count["check"], count["draft"], count["expire"], sum(j.size for j in jobs), cfg.runner))
+    stop = _confirm(args)
+    if stop is not None:
+        return stop
     path = dream.run(cfg, jobs, ask=runner.ask, started=lambda p: print(
         "Report (updated after each item): %s" % p.with_suffix(".md"), flush=True))
     print(path.with_suffix(".md").read_text(encoding="utf-8"))
@@ -113,7 +139,7 @@ def cmd_apply(cfg: Config, args) -> int:
     except (OSError, ValueError, KeyError) as e:
         print("Cannot apply %s: %s" % (path, e), file=sys.stderr)
         return 1
-    print("Corrections written: %d" % count)
+    print("Changes written: %d" % count)
     return 0
 
 
@@ -131,6 +157,67 @@ def cmd_accept(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_status(cfg: Config, args) -> int:
+    path, by = Path(args.note).expanduser(), Path(args.by).expanduser() if args.by else None
+    for p in (path, by):
+        if p is not None and not p.is_file():
+            print("No such note: %s" % p, file=sys.stderr)
+            return 1
+    try:
+        notes.set_status(path, args.status, by)
+    except ValueError as e:
+        print("Cannot change %s: %s" % (path, e), file=sys.stderr)
+        return 1
+    print("%s: %s" % (args.status, path))
+    return 0
+
+
+def cmd_config(cfg: Config, args) -> int:
+    def show(value) -> str:
+        if isinstance(value, ModelSpec):
+            return "%s (%s)" % (value.model, value.thinking)
+        return " ".join(value) if isinstance(value, list) else str(value)
+    values = {k: show(v) for k, v in vars(cfg).items() if v is not None}
+    if args.key:
+        if args.key not in values:
+            print("Not set in %s: %s" % (config_path(), args.key), file=sys.stderr)
+            return 1
+        print(values[args.key])
+        return 0
+    print("config: %s" % config_path())
+    for key, value in values.items():
+        missing = key in ("notes_dir", "sessions_dir") and not Path(value).is_dir()
+        print("%s: %s%s" % (key, value, "  (does not exist)" if missing else ""))
+    return 0
+
+
+def cmd_wiki(cfg: Config, args) -> int:
+    if cfg.wiki_dir is None:
+        raise ConfigError("The notes are not in an Obsidian vault. Set wiki_dir in %s" % config_path())
+    files = dream.load(cfg)
+    book = wiki.Wiki(cfg)
+    wiki.prune(book, files)
+    todo, waiting = wiki.plan(cfg, book, files)
+    if waiting:
+        print("Linked notes not checked yet, left out until you run mem dream: %d" % len(waiting))
+    failed = []
+    if todo:
+        print("Notes to read for the wiki: %d. About %d characters will be sent through %s." % (
+            len(todo), sum(len(n.body) for n in todo), cfg.runner))
+    if todo or args.dry_run:
+        stop = _confirm(args)
+        if stop is not None:
+            return stop
+        failed = wiki.run(cfg, book, todo, files, runner.ask, lambda line: print(line, flush=True))
+    left = wiki.sync(cfg, book, files)
+    for path in left:
+        print("Left alone, because you wrote or edited it: %s" % path)
+    for line in failed:
+        print("Failed: %s" % line)
+    print("Wiki: %d subject pages in %s" % (len(book.shared()), cfg.wiki_dir))
+    return 1 if failed else 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mem", description="Tools for Pi notes and sessions")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,23 +226,36 @@ def _parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_link)
     p = sub.add_parser("notes", help="list notes for the current project")
     p.add_argument("--cwd", default=os.getcwd())
+    p.add_argument("--all", action="store_true", help="include done and superseded notes")
     p.set_defaults(func=cmd_notes)
     p = sub.add_parser("search", help="search the current project's session text")
     p.add_argument("query")
     p.add_argument("--cwd", default=os.getcwd())
     p.set_defaults(func=cmd_search)
-    p = sub.add_parser("dream", help="check notes and write a report (existing notes are not changed)")
+    p = sub.add_parser("dream", help="check notes, find outdated ones, and write a report (existing notes are not changed)")
     p.add_argument("--session", help="only this session (id or its first characters)")
     p.add_argument("--dry-run", action="store_true", help="only show how much there is to do")
     p.add_argument("--yes", action="store_true", help="start without asking")
     p.set_defaults(func=cmd_dream)
-    p = sub.add_parser("apply", help="append corrections from a report to the notes")
+    p = sub.add_parser("apply", help="write corrections and status changes from a report to the notes")
     p.add_argument("report")
-    p.add_argument("--only", help="numbers separated by commas, e.g. 1,3; default is all, except reworded audit items")
+    p.add_argument("--only", help="numbers separated by commas, e.g. 1,3; default is all, except reworded audit items and status changes")
     p.set_defaults(func=cmd_apply)
     p = sub.add_parser("accept", help="turn a draft into a regular note")
     p.add_argument("note")
     p.set_defaults(func=cmd_accept)
+    p = sub.add_parser("status", help="set a note's status yourself")
+    p.add_argument("note")
+    p.add_argument("status", choices=["active", "blocked", "done", "superseded"])
+    p.add_argument("--by", help="the newer note that replaces it")
+    p.set_defaults(func=cmd_status)
+    p = sub.add_parser("config", help="show the settings in use, or one of them")
+    p.add_argument("key", nargs="?", help="for example notes_dir")
+    p.set_defaults(func=cmd_config)
+    p = sub.add_parser("wiki", help="build linked subject pages in the vault from the notes")
+    p.add_argument("--dry-run", action="store_true", help="only show how much there is to do")
+    p.add_argument("--yes", action="store_true", help="start without asking")
+    p.set_defaults(func=cmd_wiki)
     return parser
 
 
@@ -163,7 +263,8 @@ def main(argv: List[str]) -> int:
     args = _parser().parse_args(argv)
     try:
         cfg = load_config()
-        check_folders(cfg)
+        if args.func is not cmd_config:
+            check_folders(cfg)
         return args.func(cfg, args)
     except ConfigError as e:
         print(e, file=sys.stderr)

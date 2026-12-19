@@ -1,49 +1,77 @@
 # pi-memory
 
-Links [Pi](https://pi.dev) handoff notes to the sessions they came from, finds notes by project, and cheaply checks notes for mistakes. Needs only Python 3.9 or later, no dependencies.
+Links [Pi](https://pi.dev) handoff notes to the sessions they came from, finds notes by project, checks them for mistakes and outdated statements, and builds a small linked wiki from them in your Obsidian vault. Needs only Python 3.9 or later, no dependencies.
 
 ## Install
 
 ```bash
 git clone https://github.com/zhFIsHappy/pi-memory.git
 cd pi-memory
-./install.sh --dry-run   # see what it would change
-./install.sh
+./install.sh --dry-run --notes "/your/vault/your notes folder" --runner pi --reader PROVIDER/MODEL --judge PROVIDER/MODEL
 ```
 
-This creates a config file, links `mem` into `~/.local/bin`, links two skills into `~/.agents/skills`, and appends a short guide to `~/.pi/agent/AGENTS.md`. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`.
+Check what it prints, then run the same command without `--dry-run`. With `--runner claude` you can leave out the two models.
+
+Nothing about your computer is assumed. The installer asks Pi's own settings (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `sessionDir`) and your `PATH` where things are. If it cannot find something, it changes nothing and tells you which option to add. `./install.sh --help` lists them all.
+
+It writes a config file, links `mem` into a folder in your `PATH`, links two skills into Pi's skills folder, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`.
 
 ## Commands
 
 | Command | What it does | Changes notes? |
 |---|---|---|
-| `mem notes` | List the current project's notes | No |
+| `mem notes [--all]` | List the current project's open notes and wiki pages | No |
 | `mem search WORD` | Search the current project's session text | No |
 | `mem link [--apply]` | Match older notes to sessions | Only with `--apply`, and only unique matches |
-| `mem dream [--dry-run] [--session ID]` | Check notes, and draft notes for sessions that have none | Never existing ones; creates new drafts |
-| `mem apply REPORT --only 1,3` | Append the chosen corrections to the end of the notes | Yes, existing text stays as it is |
+| `mem dream [--dry-run] [--session ID]` | Check notes, find outdated ones, and draft notes for sessions that have none | Never existing ones; creates new drafts |
+| `mem apply REPORT --only 1,3` | Write the chosen corrections and status changes | Appends corrections and sets `status`; existing text stays as it is |
 | `mem accept NOTE` | Turn a draft into a regular note | Only `status` |
+| `mem status NOTE STATUS [--by NEWER]` | Close or reopen a note yourself | Only `status` and `superseded_by` |
+| `mem wiki [--dry-run]` | Update the wiki pages from the notes | No; writes only in the wiki folder |
+| `mem config [KEY]` | Show the settings in use | No |
 
 In Pi, use `/skill:handoff` and `/skill:dream`. Session files are never written to.
 
-`mem dream` sends session text to the model you configure. Make sure that is allowed for your data.
+`mem dream` sends session and note text, and `mem wiki` sends note text, to the model you configure. Make sure that is allowed for your data.
 
-## Config: `~/.config/pi-memory/config.json`
+## Wiki
 
-- `notes_dir`, `sessions_dir`, `state_dir`: where notes, Pi sessions, and progress and reports live. The first two must already exist.
+`mem wiki` keeps linked subject pages in `Wiki/` at the root of the Obsidian vault that holds your notes.
+
+- A subject gets a page once two notes mention it. Until then, `Index.md` links straight to the one note.
+- Every fact links to its note, and its supporting quote must really occur there. Obsidian's backlinks and graph then work both ways.
+- A newer note can replace an older fact, which moves to "No longer true". Facts of superseded or deleted notes disappear.
+- Notes linked to a Pi session are used only after `mem dream` has checked them. Statements it reported as wrong are left out.
+- Text you write above or below the marked block is kept. Pages you made yourself, or edited inside the block, are never overwritten.
+
+## Outdated notes
+
+`mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
+
+## Config
+
+`mem config` shows where the config file is and every value in use.
+
+- `notes_dir`, `sessions_dir`: your notes and Pi's sessions. Both must already exist.
+- `wiki_dir`: optional; the default is `Wiki` in the vault that holds the notes.
+- `state_dir`: progress and reports.
 - `runner`: `claude` (uses your Claude Code login) or `pi` (uses your Pi login).
-- `claude_command`, `pi_command`: the start command, as a list. If Pi needs another Node version: `["env", "PATH=/path/to/node/bin:/usr/bin:/bin", "~/.pi/agent/bin/pi"]`.
-- `reader`, `judge`: the model that reads the sessions and the model that decides. With `runner` set to `pi`, include the provider, e.g. `anthropic/claude-haiku-5-5`.
+- `claude_command`, `pi_command`: the start command, as a list. If Pi needs another Node version: `["env", "PATH=/path/to/node/bin:/usr/bin:/bin", "/path/to/pi"]`.
+- `reader`, `judge`: the model that reads the sessions and the model that decides. With `runner` set to `pi`, include the provider.
 - `chunk_chars`: how many characters the reader gets at a time, at least 1000.
 - `audit_every`: the judge reads the whole session for one in this many notes. `0` turns it off.
+- `old_after_days`: when `mem notes` starts to warn about an open note's age.
+
+The config file is `$MEM_CONFIG` if set, otherwise `pi-memory/config.json` in `$XDG_CONFIG_HOME` or `~/.config`.
 
 ## Setting up another computer
 
 1. In Pi, have the agent run `echo "$PI_SESSION_FILE"` with its bash tool and confirm it is not empty.
-2. If you already have handoff or similar skills, compare them first, then decide whether to replace them. The installer leaves them alone.
-3. Run `./install.sh`, then edit the config: folders, `runner`, and model names with their provider.
+2. If you already have handoff or similar skills, or a wiki, compare them first. The installer and `mem wiki` leave existing files alone.
+3. Install as above, then check the folders with `mem config`.
 4. Preview with `mem link`. If it looks right, run it with `--apply`.
 5. Try one session with `mem dream --session ID`. Check the results by hand on about 5 real notes before running everything.
+6. Run `mem wiki --dry-run`, then `mem wiki`.
 
 ## Tests
 

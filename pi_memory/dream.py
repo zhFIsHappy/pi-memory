@@ -5,11 +5,13 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from dataclasses import field as default
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from . import link, report, runner
-from .config import Config, ConfigError, ModelSpec
+from . import expire, link, report, runner
+from .config import Config, ConfigError
+from .evidence import ask_complete, clean_title, field, norm, overlap, quoted
 from .notes import Note, atomic_write, checkable_text, scan_notes
 from .sessions import Message, Session, chunk, iter_sessions, render
 
@@ -51,6 +53,8 @@ class Finding:
     evidence: str
     loc: str
     verified: bool = True  # the evidence really occurs in the session
+    status: str = ""  # proposed new status of the note, instead of a correction
+    by: str = ""  # path of the newer note that shows it
 
 
 @dataclass
@@ -60,43 +64,19 @@ class CheckResult:
     bad_quotes: List[dict]
 
 
-def _norm(text: str) -> str:
-    return re.sub(r"[\s*`]+", "", text)
-
-
-def _field(item: dict, key: str) -> str:
-    value = item.get(key)
-    return value if isinstance(value, str) else "" if value is None else str(value)
-
-
 def _source(messages: List[Message]) -> str:
-    return _norm("\n".join(m.text for m in messages))
-
-
-def _quoted(item: dict, key: str, source: str) -> bool:
-    quote = _norm(_field(item, key))
-    return bool(quote) and quote in source
-
-
-def _ask_complete(ask, cfg: Config, spec: ModelSpec, system: str, prompt: str,
-                  complete: Callable[[dict], bool]) -> List[dict]:
-    """Valid JSON with the wrong fields is bad output too: retry once, never pass it on."""
-    for attempt in range(2):
-        items = ask(cfg, spec, system, prompt)
-        if all(complete(i) for i in items):
-            return items
-    raise runner.ModelError("The model returned incomplete items twice: %s" % str(items)[:200])
+    return norm("\n".join(m.text for m in messages))
 
 
 def _judge(cfg: Config, system: str, note_text: str, evidence: str, ask) -> List[dict]:
     prompt = "<note>\n%s\n</note>\n<evidence>\n%s\n</evidence>" % (note_text, evidence)
-    return _ask_complete(ask, cfg, cfg.judge, system, prompt, lambda i: bool(
-        _field(i, "note_text").strip() and _field(i, "correction").strip()))
+    return ask_complete(ask, cfg, cfg.judge, system, prompt, lambda i: bool(
+        field(i, "note_text").strip() and field(i, "correction").strip()))
 
 
 def _findings(items: List[dict], source: str) -> List[Finding]:
-    return [Finding(*(_field(i, k) for k in ("note_text", "correction", "evidence", "loc")),
-                    verified=_quoted(i, "evidence", source)) for i in items]
+    return [Finding(*(field(i, k) for k in ("note_text", "correction", "evidence", "loc")),
+                    verified=quoted(i, "evidence", source)) for i in items]
 
 
 def _used(items: List[dict]) -> set:
@@ -115,7 +95,7 @@ def _whole(messages: List[Message]) -> str:
 def check(cfg: Config, note_text: str, messages: List[Message], ask=runner.ask) -> CheckResult:
     def read(part: str) -> List[dict]:
         prompt = "<note>\n%s\n</note>\n<transcript>\n%s\n</transcript>" % (note_text, part)
-        return _ask_complete(ask, cfg, cfg.reader, READER_PROMPT, prompt, lambda i: "quote" in i)
+        return ask_complete(ask, cfg, cfg.reader, READER_PROMPT, prompt, lambda i: "quote" in i)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         found = [c for items in pool.map(read, chunk(messages, cfg.chunk_chars)) for c in items]
@@ -123,7 +103,7 @@ def check(cfg: Config, note_text: str, messages: List[Message], ask=runner.ask) 
     source = _source(messages)
     good, bad = [], []
     for c in found:
-        (good if _quoted(c, "quote", source) else bad).append(c)
+        (good if quoted(c, "quote", source) else bad).append(c)
     if not good:
         return CheckResult([], [], bad)
 
@@ -141,14 +121,22 @@ def audit(cfg: Config, note_text: str, messages: List[Message], ask=runner.ask) 
 
 @dataclass
 class Job:
-    session: Session
+    session: Optional[Session]  # None for expire
     note: Optional[Note]  # None for a draft
     messages: List[Message]
-    kind: str  # "check" or "draft"
+    kind: str  # "check", "draft", or "expire": compare the note with older ones
+    older: List[Note] = default(default_factory=list)
 
     @property
     def key(self) -> str:
-        return str(self.note.path) if self.note else "draft:" + self.session.id
+        if self.kind == "draft":
+            return "draft:" + self.session.id
+        return ("expire:" if self.kind == "expire" else "") + str(self.note.path)
+
+    @property
+    def size(self) -> int:
+        return sum(len(m.text) for m in self.messages) + (
+            sum(len(n.body) for n in [self.note] + self.older) if self.older else 0)
 
 
 class State:
@@ -165,21 +153,31 @@ class State:
         self.audit_count = data.get("audit_count", 0)
         self.notes = data.get("notes", {})
         self.drafted = data.get("drafted", {})
+        self.compared = data.get("compared", {})  # note path -> hash when compared with older notes
+        self.flagged = data.get("flagged", {})  # note path -> statements reported as wrong
         self.failed = data.get("failed", {})  # job key -> failures since it last worked
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(self.path, json.dumps(
             {"audit_count": self.audit_count, "notes": self.notes, "drafted": self.drafted,
-             "failed": self.failed},
+             "failed": self.failed, "compared": self.compared, "flagged": self.flagged},
             ensure_ascii=False, indent=1))
+
+
+    def checked(self, note: Note) -> bool:
+        return self.notes.get(str(note.path), {}).get("hash") == note_hash(note)
+
+    def flag(self, path: Path, statements: List[str]) -> None:
+        known = self.flagged.setdefault(str(path), [])
+        known.extend(s for s in statements if s not in known)
 
 
 def _state(cfg: Config) -> State:
     return State(cfg.state_dir / "state.json")
 
 
-def _hash(note: Note) -> str:
+def note_hash(note: Note) -> str:
     return hashlib.sha256(checkable_text(note).encode("utf-8")).hexdigest()
 
 
@@ -207,16 +205,23 @@ def plan(cfg: Config, session_id: Optional[str] = None, files: Optional[Files] =
             continue  # the session running this command is still being written
         own = [n for n in all_notes if n.meta.get("session_id") == s.id]
         for note in own:
-            if note in files.damaged or note.meta.get("status") == "draft":
+            if note in files.damaged or note.meta.get("status") in ("draft", "superseded"):
                 continue
             old, messages = state.notes.get(str(note.path), {}), s.messages
-            if old.get("session") == s.id and old.get("hash") == _hash(note):
+            if old.get("session") == s.id and old.get("hash") == note_hash(note):
                 messages = [m for m in messages if m.line > old["line"]]
             if messages:
                 jobs.append(Job(s, note, messages, "check"))
         if (not own and s.id not in state.drafted and s.id not in may_have_note
                 and sum(m.role == "user" for m in s.messages) >= MIN_USER_MESSAGES):
             jobs.append(Job(s, None, s.messages, "draft"))
+    for note in files.notes:
+        if note.meta.get("status") in ("draft", "superseded") or (
+                session_id and not note.meta.get("session_id", "").startswith(session_id)):
+            continue
+        older = expire.older_notes(note, files.notes)
+        if older and state.compared.get(str(note.path)) != note_hash(note):
+            jobs.append(Job(None, note, [], "expire", older))
     return jobs
 
 
@@ -227,19 +232,14 @@ def split_too_long(jobs: List[Job]) -> Tuple[List[Job], List[Job]]:
     return [j for j in jobs if fits(j)], [j for j in jobs if not fits(j)]
 
 
-def _overlap(a: str, b: str) -> bool:
-    x, y = _norm(a), _norm(b)
-    return bool(x and y) and (x in y or y in x)
-
-
 def _sort_audit(audited: List[Finding], found: List[Finding]) -> Tuple[List[Finding], List[Finding]]:
     """Statements the normal check missed, and ones it flagged with a differently worded correction."""
     missed, reworded = [], []
     for a in audited:
-        same = [f for f in found if _overlap(a.note_text, f.note_text)]
+        same = [f for f in found if overlap(a.note_text, f.note_text)]
         if not same:
             missed.append(a)
-        elif not any(_overlap(a.correction, f.correction) for f in same):
+        elif not any(overlap(a.correction, f.correction) for f in same):
             reworded.append(a)
     return missed, reworded
 
@@ -260,19 +260,34 @@ def _check_job(cfg: Config, job: Job, state: State, rep: "report.Report", entry:
             rep.add_findings(job.note.path, missed, "audit")
             rep.add_findings(job.note.path, reworded, "audit_same")
             entry["audit"] = "ok"
+    state.flag(job.note.path, [
+        f["note_text"] for f in rep.data["findings"] if f["note"] == str(job.note.path) and f["note_text"]])
     if entry.get("audit", "ok") == "ok":
         state.audit_count += 1
     state.notes[str(job.note.path)] = {
-        "session": job.session.id, "hash": _hash(job.note), "line": job.session.messages[-1].line}
+        "session": job.session.id, "hash": note_hash(job.note), "line": job.session.messages[-1].line}
+
+
+def _expire_job(cfg: Config, job: Job, state: State, rep: "report.Report", ask) -> None:
+    by = str(job.note.path)
+    for old, change, item, verified in expire.compare(cfg, job.note, job.older, MAX_WHOLE_CHARS, ask):
+        finding = Finding(field(item, "note_text"), field(item, "correction"), field(item, "quote"),
+                          "[[%s]]" % job.note.path.stem, verified, by=by)
+        if change == "statement":
+            state.flag(old.path, [finding.note_text])
+            rep.add_findings(old.path, [finding], "newer")
+        else:
+            finding.status = change
+            rep.add_findings(old.path, [finding], "status")
+    state.compared[by] = note_hash(job.note)
 
 
 def _draft_job(cfg: Config, job: Job, state: State, entry: dict, ask) -> None:
     items = ask(cfg, cfg.judge, DRAFT_PROMPT,
                 "<transcript>\n%s\n</transcript>" % _whole(job.messages))
-    if not items or not _field(items[0], "markdown").strip():
+    if not items or not field(items[0], "markdown").strip():
         raise runner.ModelError("The model did not write a note")
-    title = " ".join(re.sub(r'[\\/:*?"<>|#^\[\]\s]+', " ", _field(items[0], "title")).split())
-    title = title.strip(". ")[:60] or "Untitled"
+    title = clean_title(field(items[0], "title")) or "Untitled"
     end = job.session.end.astimezone()
     front = "---\ndate: %s\nproject: %s\nstatus: draft\ntags: [claude-handoff]\n" \
             "session_id: %s\nsession_file: %s\n---\n\n" % (
@@ -282,7 +297,7 @@ def _draft_job(cfg: Config, job: Job, state: State, entry: dict, ask) -> None:
         path = cfg.notes_dir / ("%s%s.md" % (stem, " (%d)" % n if n > 1 else ""))
         try:
             with open(path, "x", encoding="utf-8") as f:
-                f.write(front + _field(items[0], "markdown").strip() + "\n")
+                f.write(front + field(items[0], "markdown").strip() + "\n")
             break
         except FileExistsError:
             n += 1
@@ -305,6 +320,8 @@ def run(cfg: Config, jobs: List[Job], ask=runner.ask,
         try:
             if job.kind == "check":
                 _check_job(cfg, job, state, rep, entry, ask)
+            elif job.kind == "expire":
+                _expire_job(cfg, job, state, rep, ask)
             else:
                 _draft_job(cfg, job, state, entry, ask)
             entry["status"], failures = "ok", 0

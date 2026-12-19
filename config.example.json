@@ -1,12 +1,13 @@
 {
-  "notes_dir": "~/Documents/Obsidian Vault/Claude Handoffs",
-  "sessions_dir": "~/.pi/agent/sessions",
-  "state_dir": "~/.local/state/pi-memory",
+  "notes_dir": "/path/to/your/handoff/notes",
+  "sessions_dir": "/path/to/pi/sessions",
+  "state_dir": "/path/to/pi-memory/state",
   "runner": "claude",
   "claude_command": ["claude"],
   "pi_command": ["pi"],
   "reader": {"model": "claude-haiku-5-5", "thinking": "high"},
   "judge": {"model": "claude-sonnet-5-5", "thinking": "high"},
   "chunk_chars": 15000,
-  "audit_every": 10
+  "audit_every": 10,
+  "old_after_days": 60
 }

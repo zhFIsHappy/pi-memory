@@ -152,6 +152,21 @@ class NotesAndSearchTests(CliCase):
             data[key] = good
             self.config.write_text(json.dumps(data))
 
+    def test_config_command_prints_real_locations(self):
+        self.assertEqual(self.mem("config", "notes_dir"), (0, "%s\n" % self.notes))
+        out = self.mem("config")[1]
+        for text in (str(self.config), str(self.sessions), "state_dir"):
+            self.assertIn(text, out)
+        self.assertEqual(self.mem("config", "nope")[0], 1)
+
+    def test_config_location_follows_xdg(self):
+        xdg = self.home / "xdg/pi-memory/config.json"
+        xdg.parent.mkdir(parents=True)
+        self.config.rename(xdg)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home / "xdg")}):
+            del os.environ["MEM_CONFIG"]
+            self.assertEqual(self.mem("config", "notes_dir")[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

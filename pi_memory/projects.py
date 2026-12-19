@@ -28,6 +28,15 @@ def project_root(path: str) -> Path:
     return here
 
 
+def same_narrow_project(a: Optional[str], b: Optional[str]) -> bool:
+    """Same project for two recorded paths; the home folder is too broad to count as one."""
+    x, y = recorded(a), recorded(b)
+    if x is None or y is None:
+        return False
+    root = project_root(str(x))
+    return root == project_root(str(y)) and not _too_broad(root)
+
+
 def same_project(note_project: str, cwd: str) -> bool:
     owner = recorded(note_project)
     if owner is None:

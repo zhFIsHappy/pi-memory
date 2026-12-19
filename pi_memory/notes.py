@@ -1,7 +1,7 @@
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -10,6 +10,7 @@ from .warn import skipped
 
 _FRONT = re.compile(r"\A---\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
 _KEY = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*\r?$", re.M)
+_TAGS = re.compile(r"^tags:[ \t]*(.*?)[ \t]*\r?\n((?:[ \t]*-[ \t]+.*\r?\n?)*)", re.M)
 _CORRECTIONS = re.compile(r"^## Corrections[ \t]*\r?$.*?(?=^## |\Z)", re.S | re.M)
 
 
@@ -19,6 +20,7 @@ class Note:
     meta: Dict[str, str]
     body: str
     when: Optional[datetime]
+    tags: List[str] = field(default_factory=list)
 
 
 def read_raw(path: Path) -> str:
@@ -53,9 +55,23 @@ def _when(name: str) -> Optional[datetime]:
         return None
 
 
+def _unquote(value: str) -> str:
+    return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'" else value
+
+
+def _tags(front: str) -> List[str]:
+    """Inline or as a list; Obsidian's property editor writes the list form."""
+    m = _TAGS.search(front)
+    if not m:
+        return []
+    parts = m.group(1).strip("[]").split(",") + re.findall(r"^[ \t]*-[ \t]+(.*)$", m.group(2), re.M)
+    return [t for t in (_unquote(p.strip()) for p in parts) if t]
+
+
 def _note(path: Path, raw: str) -> Note:
     front, body = _split(raw)
-    return Note(path, dict(_KEY.findall(front)), body, _when(path.name))
+    meta = {k: _unquote(v) for k, v in _KEY.findall(front)}
+    return Note(path, meta, body, _when(path.name), _tags(front))
 
 
 def load_note(path: Path) -> Note:
@@ -96,6 +112,19 @@ def set_meta(path: Path, updates: Dict[str, str]) -> None:
         if not count:
             front += line + newline
     atomic_write(path, "---" + newline + front + rest)
+
+
+def set_status(path: Path, status: str, by: Optional[Path] = None) -> bool:
+    """Change only the status properties. False if they already say this."""
+    meta = load_note(path).meta
+    link = "[[%s]]" % Path(by).stem if by else ""
+    if meta.get("status") == status and meta.get("superseded_by", "") == link:
+        return False
+    updates = {"status": status}
+    if link or meta.get("superseded_by"):
+        updates["superseded_by"] = '"%s"' % link if link else ""
+    set_meta(path, updates)
+    return True
 
 
 def checkable_text(note: Note) -> str:

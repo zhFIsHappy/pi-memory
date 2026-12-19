@@ -122,11 +122,11 @@ class ConfigTests(unittest.TestCase):
         self.data = json.loads(example.read_text(encoding="utf-8"))
 
     def test_example_loads_with_spec_values_and_expands_home(self):
-        self.data["pi_command"] = ["env", "~/bin/pi"]
+        self.data.update(pi_command=["env", "~/bin/pi"], sessions_dir="~/x")
         self.path.write_text(json.dumps(self.data))
         with mock.patch.dict(os.environ, {"HOME": "/h", "MEM_CONFIG": str(self.path)}):
             c = config.load_config()
-        self.assertEqual(c.sessions_dir, Path("/h/.pi/agent/sessions"))
+        self.assertEqual(c.sessions_dir, Path("/h/x"))
         self.assertEqual(c.pi_command, ["env", "/h/bin/pi"])
         self.assertEqual((c.reader.model, c.reader.thinking), ("claude-haiku-5-5", "high"))
         self.assertEqual((c.judge.model, c.judge.thinking), ("claude-sonnet-5-5", "high"))
