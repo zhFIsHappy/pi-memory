@@ -85,7 +85,7 @@ def _ask_complete(ask, cfg: Config, spec: ModelSpec, system: str, prompt: str,
         items = ask(cfg, spec, system, prompt)
         if all(complete(i) for i in items):
             return items
-    raise runner.ModelError("模型两次返回的条目都缺少必要内容：%s" % str(items)[:200])
+    raise runner.ModelError("The model returned incomplete items twice: %s" % str(items)[:200])
 
 
 def _judge(cfg: Config, system: str, note_text: str, evidence: str, ask) -> List[dict]:
@@ -108,7 +108,7 @@ def _used(items: List[dict]) -> set:
 def _whole(messages: List[Message]) -> str:
     text = render(messages)
     if len(text) > MAX_WHOLE_CHARS:
-        raise runner.ModelError("会话太长（%d 字符，上限 %d），没有发给模型" % (len(text), MAX_WHOLE_CHARS))
+        raise runner.ModelError("Session too long (%d characters, limit %d), not sent to the model" % (len(text), MAX_WHOLE_CHARS))
     return text
 
 
@@ -161,7 +161,7 @@ class State:
         except FileNotFoundError:
             data = {}
         except ValueError:
-            raise ConfigError("进度文件损坏：%s" % path)
+            raise ConfigError("State file is damaged: %s" % path)
         self.audit_count = data.get("audit_count", 0)
         self.notes = data.get("notes", {})
         self.drafted = data.get("drafted", {})
@@ -270,9 +270,9 @@ def _draft_job(cfg: Config, job: Job, state: State, entry: dict, ask) -> None:
     items = ask(cfg, cfg.judge, DRAFT_PROMPT,
                 "<transcript>\n%s\n</transcript>" % _whole(job.messages))
     if not items or not _field(items[0], "markdown").strip():
-        raise runner.ModelError("模型没有写出笔记")
+        raise runner.ModelError("The model did not write a note")
     title = " ".join(re.sub(r'[\\/:*?"<>|#^\[\]\s]+', " ", _field(items[0], "title")).split())
-    title = title.strip(". ")[:60] or "未命名"
+    title = title.strip(". ")[:60] or "Untitled"
     end = job.session.end.astimezone()
     front = "---\ndate: %s\nproject: %s\nstatus: draft\ntags: [claude-handoff]\n" \
             "session_id: %s\nsession_file: %s\n---\n\n" % (

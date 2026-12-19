@@ -10,8 +10,8 @@ disable-model-invocation: true
 
 1. Run `mem dream --dry-run` (add `--session ID` if the user named one session). Tell the user how many notes and how much text, and that it uses their model quota. Wait for a yes.
 2. Run `mem dream --yes` with the same options. It can take several minutes; give the command a long timeout. It prints the report path before it starts. If it is killed, keep that path and run it again: the new report covers only what was left.
-3. Read the report, and every unfinished earlier report the command pointed to (“上次没有跑完”). Numbers are per report. Then tell the user, in their language:
-   - each error found: number, note, what is wrong, the correction. Say so if it is marked 引文未核实: that quote was not found in the session
+3. Read the report, and every unfinished earlier report the command pointed to (“An earlier run did not finish”). Numbers are per report. Then tell the user, in their language:
+   - each error found: number, note, what is wrong, the correction. Say so if it is marked “quote not verified”: that quote was not found in the session
    - what the audit caught that the normal check missed
    - where the audit corrected the same statement differently: usually just rewording, so mention it only if the meaning differs
    - unadopted candidates worth a second look; one of these may be a real error

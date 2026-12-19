@@ -15,7 +15,7 @@ def _line(text) -> str:
 
 
 def _mark(finding: dict) -> str:
-    return "" if finding.get("verified", True) else "（引文未核实）"
+    return "" if finding.get("verified", True) else " (quote not verified)"
 
 
 def interrupted(directory: Path) -> List[Path]:
@@ -66,39 +66,39 @@ class Report:
 
 def render(data: dict) -> str:
     jobs, findings = data["jobs"], data["findings"]
-    out = ["# Dream 报告 %s" % data["created"], ""]
+    out = ["# Dream report %s" % data["created"], ""]
 
     def section(title: str, lines: List[str]) -> None:
         if lines:
             out.extend(["## " + title, ""] + lines + [""])
 
     def finding(f: dict) -> str:
-        return "%d. **%s**\n   - 原句：%s\n   - 更正：%s\n   - 依据：“%s” %s%s" % (
+        return "%d. **%s**\n   - Original: %s\n   - Correction: %s\n   - Evidence: “%s” %s%s" % (
             f["id"], Path(f["note"]).stem, _line(f["note_text"]), _line(f["correction"]),
             _line(f["evidence"]), _line(f["loc"]), _mark(f))
 
     if not data.get("finished", True):
-        section("没有跑完", ["这份报告只有中断之前的结果。再运行 mem dream 会接着处理剩下的。"])
+        section("Not finished", ["This report only has results from before the run was interrupted. Run mem dream again to do the rest."])
     stopped = [j for j in jobs if j["status"] == "not_run"]
     if stopped:
-        section("提前停止", ["模型连续失败，剩下 %d 个没有处理，下次会接着跑。" % len(stopped)])
-    section("发现的错误", [finding(f) for f in findings if f["source"] == "check"]
-            or ["没有发现。"])
-    section("抽查发现、日常流程漏掉", [finding(f) for f in findings if f["source"] == "audit"])
-    section("抽查也指出了同一句，但更正的说法不同（不指定编号时不会写入）",
+        section("Stopped early", ["The model failed several times in a row. Items not processed: %d. The next run will pick them up." % len(stopped)])
+    section("Errors found", [finding(f) for f in findings if f["source"] == "check"]
+            or ["None."])
+    section("Found by the audit, missed by the normal check", [finding(f) for f in findings if f["source"] == "audit"])
+    section("Same statement, corrected differently by the audit (only written if you pick the number)",
             [finding(f) for f in findings if f["source"] == "audit_same"])
-    section("未采纳的候选（Haiku 报了，Sonnet 没采纳）", [
-        "- **%s**：%s（“%s” %s）" % (Path(j["note"]).stem, _line(c.get("claim")),
+    section("Candidates not adopted (reported by the reader, not used by the judge)", [
+        "- **%s**: %s (“%s” %s)" % (Path(j["note"]).stem, _line(c.get("claim")),
                                    _line(c.get("quote")), _line(c.get("loc")))
         for j in jobs for c in j.get("unadopted", [])])
-    section("新起草的笔记（确认后运行 mem accept）", ["- %s" % j["draft"] for j in jobs if j.get("draft")])
-    section("失败", ["- %s：%s" % (Path(j["note"] or j["session_file"]).stem, _line(j["error"]))
+    section("New drafts (run mem accept once you have checked them)", ["- %s" % j["draft"] for j in jobs if j.get("draft")])
+    section("Failed", ["- %s: %s" % (Path(j["note"] or j["session_file"]).stem, _line(j["error"]))
                    for j in jobs if j["status"] == "failed"])
-    section("抽查失败", ["- %s：%s" % (Path(j["note"]).stem, _line(j["audit"]))
+    section("Audit failed", ["- %s: %s" % (Path(j["note"]).stem, _line(j["audit"]))
                      for j in jobs if j.get("audit", "ok") != "ok"])
     dropped = sum(len(j.get("bad_quotes", [])) for j in jobs)
     if dropped:
-        section("丢弃", ["%d 条候选的引文在原文里找不到，已丢弃，详见 JSON。" % dropped])
+        section("Dropped", ["Candidates dropped because their quote is not in the session: %d. See the JSON file." % dropped])
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -113,11 +113,11 @@ def apply(report_path: Path, only: Optional[List[int]] = None) -> int:
             continue
         raw = read_raw(path)
         newline = "\r\n" if "\r\n" in raw else "\n"
-        bullet = "- **原句**：%s → **更正**：%s（依据：“%s” %s%s，" % (
+        bullet = "- **Original**: %s → **Correction**: %s (evidence: “%s” %s%s, " % (
             tuple(_line(f[k]) for k in ("note_text", "correction", "evidence", "loc")) + (_mark(f),))
         if bullet in raw:
             continue
-        bullet += today + "）" + newline
+        bullet += today + ")" + newline
         section = _SECTION.search(raw)
         if section:
             at = section.start() + len(section.group().rstrip())

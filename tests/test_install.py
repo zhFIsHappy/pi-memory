@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LINE = "接着做以前的工作时，先运行 mem notes 查看这个项目的笔记；需要原始细节时用 mem search。"
+LINE = "When continuing earlier work, run `mem notes` first to see this project's notes; use `mem search` when you need the original details."
 
 
 class InstallTests(unittest.TestCase):

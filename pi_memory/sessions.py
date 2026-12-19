@@ -55,7 +55,7 @@ def load_session(path: Path) -> Session:
     path = Path(path)
     head = _header(path)
     if head is None:
-        raise ValueError("不是 Pi 会话文件：%s" % path)
+        raise ValueError("Not a Pi session file: %s" % path)
     entries, leaf = {}, None
     with open(path, encoding="utf-8", errors="replace") as f:
         for number, raw in enumerate(f, 1):

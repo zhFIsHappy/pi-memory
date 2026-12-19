@@ -123,7 +123,7 @@ class CheckTests(unittest.TestCase):
     def test_audit_of_a_huge_session_is_refused_without_a_call(self):
         m = FakeModel()
         huge = [Message(2, "user", START, "x" * (dream.MAX_WHOLE_CHARS + 1))]
-        with self.assertRaisesRegex(ModelError, "太长"):
+        with self.assertRaisesRegex(ModelError, "too long"):
             dream.audit(CFG, "n", huge, ask=m)
         self.assertEqual(m.prompts["judge"], [])
 

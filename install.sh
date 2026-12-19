@@ -6,13 +6,13 @@ dry=${1:-}
 status=0
 
 run() {
-  if [ "$dry" = "--dry-run" ]; then echo "将执行：$*"; else "$@"; fi
+  if [ "$dry" = "--dry-run" ]; then echo "Would run: $*"; else "$@"; fi
 }
 
 link() { # source target
   if [ "$(readlink "$2" 2>/dev/null || true)" = "$1" ]; then return; fi
   if [ -e "$2" ] || [ -L "$2" ]; then
-    echo "已存在，没有覆盖：$2" >&2
+    echo "Already exists, not replaced: $2" >&2
     status=1
     return
   fi
@@ -33,20 +33,20 @@ link "$root/skills/dream" "$HOME/.agents/skills/dream"
 agents="$HOME/.pi/agent/AGENTS.md"
 if ! grep -qs '<!-- pi-memory -->' "$agents"; then
   if [ "$dry" = "--dry-run" ]; then
-    echo "将执行：在 $agents 末尾加一段指引"
+    echo "Would run: append a short guide to $agents"
   else
     mkdir -p "$(dirname "$agents")"
     if [ -s "$agents" ]; then printf '\n\n' >> "$agents"; fi
     cat >> "$agents" <<'TEXT'
 <!-- pi-memory -->
-接着做以前的工作时，先运行 mem notes 查看这个项目的笔记；需要原始细节时用 mem search。
+When continuing earlier work, run `mem notes` first to see this project's notes; use `mem search` when you need the original details.
 <!-- /pi-memory -->
 TEXT
   fi
 fi
 
 if [ "$dry" != "--dry-run" ]; then
-  echo "配置文件：$config"
-  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "注意：~/.local/bin 不在 PATH 里，mem 命令会找不到。" ;; esac
+  echo "Config file: $config"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "Note: ~/.local/bin is not in PATH, so the mem command will not be found." ;; esac
 fi
 exit $status

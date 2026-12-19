@@ -37,9 +37,9 @@ def _run(args: List[str], prompt: str) -> subprocess.CompletedProcess:
             return subprocess.run(args, input=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   cwd=empty, timeout=TIMEOUT, encoding="utf-8", errors="replace")
         except subprocess.TimeoutExpired:
-            raise ModelError("模型超过 %s 秒没有回应" % TIMEOUT)
+            raise ModelError("The model did not answer within %s seconds" % TIMEOUT)
         except OSError as e:
-            raise ModelError("无法启动 %s：%s" % (args[0], e))
+            raise ModelError("Cannot start %s: %s" % (args[0], e))
 
 
 def _reply(cfg: Config, spec: ModelSpec, system: str, prompt: str) -> str:
@@ -52,11 +52,11 @@ def _reply(cfg: Config, spec: ModelSpec, system: str, prompt: str) -> str:
             data = json.loads(done.stdout)
             text = data.get("result") or ""
             if data.get("is_error"):
-                raise ModelError("模型调用失败：%s" % text[:300])
+                raise ModelError("Model call failed: %s" % text[:300])
         except (ValueError, AttributeError):
             text = done.stdout
     if done.returncode:
-        raise ModelError("模型调用失败：%s" % (done.stderr.strip() or text.strip())[:300])
+        raise ModelError("Model call failed: %s" % (done.stderr.strip() or text.strip())[:300])
     return text
 
 
@@ -85,4 +85,4 @@ def ask(cfg: Config, spec: ModelSpec, system: str, prompt: str) -> List[dict]:
             return _parse(_reply(cfg, spec, system, prompt))
         except _BadOutput as e:
             bad = str(e)
-    raise ModelError("模型两次都没有返回合法 JSON：%s" % bad[:200])
+    raise ModelError("The model returned invalid JSON twice: %s" % bad[:200])

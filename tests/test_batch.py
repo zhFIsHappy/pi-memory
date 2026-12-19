@@ -101,7 +101,7 @@ class RunTests(BatchCase):
         self.assertEqual(len(m.calls), 3)
         self.assertEqual([j["status"] for j in self.data(path)["jobs"]],
                          ["failed"] * 3 + ["not_run"] * 2)
-        self.assertIn("连续失败", path.with_suffix(".md").read_text())
+        self.assertIn("failed several times in a row", path.with_suffix(".md").read_text())
 
     def test_interrupt_keeps_finished_findings_and_state(self):
         for sid in ("a", "b"):
@@ -137,7 +137,7 @@ class RunTests(BatchCase):
         path = self.dream(FakeModel(audit=[same, new]))
         missed = [f["note_text"] for f in self.data(path)["findings"] if f["source"] == "audit"]
         self.assertEqual(missed, ["logo is red"])
-        self.assertIn("抽查发现、日常流程漏掉", path.with_suffix(".md").read_text())
+        self.assertIn("Found by the audit, missed by the normal check", path.with_suffix(".md").read_text())
 
     def test_failed_audit_keeps_check_and_is_retried_next(self):
         self.cfg.audit_every = 2
@@ -199,7 +199,7 @@ class AuditMergeTests(BatchCase):
         self.assertEqual([(f["source"], f["correction"]) for f in self.data(path)["findings"]],
                          [("check", "port is 90"), ("audit_same", "port is 443")])
         md = path.with_suffix(".md").read_text()
-        self.assertNotIn("日常流程漏掉", md)
+        self.assertNotIn("missed by the normal check", md)
         self.assertIn("port is 443", md)
         self.assertEqual(report.apply(path), 1)
         self.assertNotIn("port is 443", n.read_text())
@@ -212,11 +212,11 @@ class AuditMergeTests(BatchCase):
         fake = {"note_text": "logo", "correction": "blue", "evidence": "NEVER SAID", "loc": "L99"}
         path = self.dream(FakeModel(audit=[fake]))
         md = path.with_suffix(".md").read_text()
-        self.assertEqual(md.count("引文未核实"), 1)
-        self.assertIn("“NEVER SAID” L99（引文未核实）", md)
+        self.assertEqual(md.count("quote not verified"), 1)
+        self.assertIn("“NEVER SAID” L99 (quote not verified)", md)
         report.apply(path)
         report.apply(path)
-        self.assertEqual(n.read_text().count("引文未核实"), 1)
+        self.assertEqual(n.read_text().count("quote not verified"), 1)
 
 
 class ApplyTests(BatchCase):
@@ -232,7 +232,7 @@ class ApplyTests(BatchCase):
         self.assertTrue(text.startswith(self.before))
         tail = text[len(self.before):]
         self.assertIn("## Corrections", tail)
-        self.assertIn("- **原句**：port is 80 → **更正**：port is 90（依据：“now port 90” L4，", tail)
+        self.assertIn("- **Original**: port is 80 → **Correction**: port is 90 (evidence: “now port 90” L4, ", tail)
 
     def test_apply_twice_no_duplicates(self):
         report.apply(self.report)
@@ -341,7 +341,7 @@ class DreamCommandTests(BatchCase):
     def test_dry_run_makes_no_calls(self):
         code, out = self.mem("dream", "--dry-run")
         self.assertEqual((code, self.model.calls), (0, []))
-        self.assertRegex(out, r"核对 1 篇")
+        self.assertRegex(out, r"Notes to check: 1,")
         self.assertFalse((self.home / "state").exists())
 
     def test_no_tty_requires_yes(self):
@@ -391,14 +391,14 @@ class DreamCommandTests(BatchCase):
     def test_killed_run_has_already_printed_its_report_path(self):
         out, path = self.kill_during_b()
         self.assertIn(str(path), out)
-        self.assertIn("没有跑完", path.read_text())
+        self.assertIn("Not finished", path.read_text())
 
     def test_interrupted_report_is_pointed_out_until_a_run_finishes(self):
         _, path = self.kill_during_b()
         self.assertIn(str(path), self.mem("dream", "--dry-run")[1])
         out = self.mem("dream", "--yes")[1]
         self.assertIn(str(path), out)
-        self.assertNotIn("没有跑完", out.split("# Dream 报告")[1])
+        self.assertNotIn("Not finished", out.split("# Dream report")[1])
         self.assertNotIn(str(path), self.mem("dream", "--dry-run")[1])
 
     def test_interrupted_report_is_pointed_out_when_nothing_is_left(self):
@@ -406,7 +406,7 @@ class DreamCommandTests(BatchCase):
         next(self.notes.glob("*b.md")).unlink()
         (self.sessions / "b.jsonl").unlink()
         out = self.mem("dream", "--yes")[1]
-        self.assertIn("没有需要处理的内容", out)
+        self.assertIn("Nothing to do", out)
         self.assertIn(str(path), out)
 
     def test_session_too_long_to_draft_is_named_and_not_sent(self):
@@ -416,7 +416,7 @@ class DreamCommandTests(BatchCase):
                       TALK + [msg("user", "x" * (dream.MAX_WHOLE_CHARS + 1))], "big")
         code, out = self.mem("dream", "--yes")
         self.assertEqual((code, len(self.model.calls)), (0, calls))
-        self.assertIn("太长", out)
+        self.assertIn("too long", out)
         self.assertIn("big.jsonl", out)
 
     def test_broken_file_is_warned_about_once(self):
