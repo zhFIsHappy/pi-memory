@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -390,6 +392,27 @@ class NotesCommandTests(WikiCase):
         self.assertIn("%s\n    about S\n" % (self.wiki / "S.md"), out)
         self.assertIn("read the ones about your task", out)
         self.assertNotIn("Elsewhere", out)
+
+
+class FailureTests(WikiCase):
+    def test_notes_that_keep_failing_do_not_block_the_others(self):
+        for day in range(1, 6):
+            self.add(day, "n%d" % day, fact("S", "fact %d" % day))
+        for name in ("n1", "n2", "n3"):
+            self.replies[name] = ModelError("no")
+        self.build(code=1)
+        self.prompts.clear()
+        self.build(code=1)
+        self.assertEqual([name for name, _ in self.prompts][:2], ["n4", "n5"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_note_that_cannot_be_read_keeps_its_facts(self):
+        note = self.add(1, "a", fact("S", "one"))
+        self.add(2, "b", fact("S", "two"))
+        self.build()
+        note.chmod(0)
+        self.build()
+        self.assertIn("- one (", self.page("S"))
 
 
 class WikiConfigTests(WikiCase):

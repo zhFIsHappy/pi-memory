@@ -194,10 +194,16 @@ def main(argv: List[str]) -> int:
         print("Kept the existing config: %s" % setup.config)
     ok = _link(ROOT / "bin/mem", setup.bin / "mem", dry)
     for name in ("handoff", "pickup", "dream"):
-        source, shared = ROOT / "skills" / name, _path("~/.agents/skills") / name
+        source, target, shared = ROOT / "skills" / name, setup.skills / name, _path("~/.agents/skills") / name
         if not args.skills and os.path.realpath(str(shared)) == str(source):
             continue  # an earlier version linked it there, and Pi reads that folder too
-        ok = _link(source, setup.skills / name, dry) and ok
+        other = next((p for p in (setup.agent / "skills" / name, shared) if p != target and p.exists()
+                      and os.path.realpath(str(p)) != str(source)), None)
+        if other:  # Pi reads both folders and would use only one of the two
+            print("Already exists, not replaced: %s\n  Merge it with %s" % (other, source), file=sys.stderr)
+            ok = False
+            continue
+        ok = _link(source, target, dry) and ok
     ok = _link(ROOT / "extensions/handoff.ts", setup.agent / "extensions/pi-memory-handoff.ts", dry) and ok
     _guide(setup.agent, dry)
     if str(setup.bin) not in [str(_path(d)) for d in os.get_exec_path() if d]:

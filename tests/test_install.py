@@ -150,6 +150,16 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(os.listdir(mine), ["SKILL.md"])
         self.assertTrue((self.agent / "skills/dream").is_symlink())
 
+    def test_same_skill_in_the_other_folder_pi_reads_is_not_doubled(self):
+        mine = self.home / ".agents/skills/handoff"
+        mine.mkdir(parents=True)
+        (mine / "SKILL.md").write_text("old")
+        r = self.install(*self.args)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(str(mine), r.stderr)
+        self.assertFalse(os.path.lexists(self.agent / "skills/handoff"))
+        self.assertTrue((self.agent / "skills/dream").is_symlink())
+
     def test_guide_goes_into_the_instructions_file_pi_reads(self):
         (self.agent / "CLAUDE.md").write_text("my rules")
         self.install(*self.args)

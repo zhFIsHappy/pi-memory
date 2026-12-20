@@ -66,6 +66,48 @@ class NoteTests(unittest.TestCase):
                          ["2026-12-03 0900 b.md", self.path.name, "undated.md"])
 
 
+class DateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def when(self, name, date=None):
+        path = self.dir / name
+        path.write_text("---\ndate: %s\n---\nx" % date if date else "x")
+        n = notes.load_note(path)
+        return n.when and n.when.strftime("%Y-%m-%d %H:%M" if n.exact else "%Y-%m-%d")
+
+    def test_other_file_name_formats(self):
+        for name, expected in (("2026-12-20-new-topic.md", "2026-12-20"),
+                               ("2026-12-20 10.15 topic.md", "2026-12-20 10:15"),
+                               ("2026-12-20T10:15 topic.md", "2026-12-20 10:15"),
+                               ("20261220-1015-topic.md", "2026-12-20 10:15"),
+                               ("2026-12-20 9999 topic.md", "2026-12-20"),
+                               ("2026-12-20.md", "2026-12-20"),
+                               ("202612201 topic.md", None)):
+            with self.subTest(name=name):
+                self.assertEqual(self.when(name), expected)
+
+    def test_date_property_is_used_when_the_name_has_no_date(self):
+        self.assertEqual(self.when("topic.md", "2026-12-20"), "2026-12-20")
+        self.assertEqual(self.when("topic.md", "2026-12-20 10:15"), "2026-12-20 10:15")
+        self.assertIsNone(self.when("topic.md", "yesterday"))
+
+    def test_date_property_adds_the_time_only_for_the_same_day(self):
+        self.assertEqual(self.when("2026-12-20-topic.md", "2026-12-20 10:15"), "2026-12-20 10:15")
+        self.assertEqual(self.when("2026-12-20-topic.md", "2026-12-01 10:15"), "2026-12-20")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_unreadable_note_is_reported_as_damaged_not_as_gone(self):
+        path = self.dir / "2026-12-20 1015 a.md"
+        path.write_text("x")
+        path.chmod(0)
+        with mock.patch("pi_memory.notes.skipped"):
+            found, damaged = notes.scan_notes(self.dir)
+        self.assertEqual((found, [(n.path, n.readable) for n in damaged]), ([], [(path, False)]))
+
+
 class ProjectTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

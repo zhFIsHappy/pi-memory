@@ -13,6 +13,8 @@ _KEY = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*\r?$", re.M)
 _TAGS = re.compile(r"^tags:[ \t]*(.*?)[ \t]*\r?\n((?:[ \t]*-[ \t]+.*\r?\n?)*)", re.M)
 _CORRECTIONS = re.compile(r"^## Corrections[ \t]*\r?$.*?(?=^## |\Z)", re.S | re.M)
 
+_DATE = re.compile(r"(\d{4})-?(\d\d)-?(\d\d)(?!\d)(?:[ T_-]+(\d\d)[:.]?(\d\d)(?!\d))?")
+
 
 @dataclass
 class Note:
@@ -21,6 +23,16 @@ class Note:
     body: str
     when: Optional[datetime]
     tags: List[str] = field(default_factory=list)
+    exact: bool = True  # False if only the day is known
+    readable: bool = True
+
+    def before(self, other: "Note") -> bool:
+        """Certainly written earlier. Without both times, notes of one day have no order."""
+        if self.when is None or other.when is None:
+            return False
+        if self.exact and other.exact:
+            return self.when < other.when
+        return self.when.date() < other.when.date()
 
 
 def read_raw(path: Path) -> str:
@@ -48,11 +60,30 @@ def _split(raw: str) -> Tuple[str, str]:
     return (m.group(1), raw[m.end():]) if m else ("", raw)
 
 
-def _when(name: str) -> Optional[datetime]:
-    try:
-        return datetime.strptime(name[:15], "%Y-%m-%d %H%M").astimezone()
-    except ValueError:
-        return None
+def _when(text: str) -> Tuple[Optional[datetime], bool]:
+    """The date a file name or date property starts with, and whether it has a time."""
+    m = _DATE.match(text)
+    if not m:
+        return None, False
+    day, hour, minute = "-".join(m.group(1, 2, 3)), m.group(4), m.group(5)
+    for value, form, exact in (("%s %s%s" % (day, hour, minute), "%Y-%m-%d %H%M", True),
+                               (day, "%Y-%m-%d", False)):
+        try:
+            return datetime.strptime(value, form).astimezone(), exact
+        except (ValueError, OverflowError):
+            pass
+    return None, False
+
+
+def _written(name: str, date: str) -> Tuple[Optional[datetime], bool]:
+    """The file name counts; the date property fills in what it does not say."""
+    when, exact = _when(name)
+    if exact:
+        return when, exact
+    other, other_exact = _when(date)
+    if when is None or (other_exact and other.date() == when.date()):
+        return other, other_exact
+    return when, exact
 
 
 def _unquote(value: str) -> str:
@@ -71,7 +102,8 @@ def _tags(front: str) -> List[str]:
 def _note(path: Path, raw: str) -> Note:
     front, body = _split(raw)
     meta = {k: _unquote(v) for k, v in _KEY.findall(front)}
-    return Note(path, meta, body, _when(path.name), _tags(front))
+    when, exact = _written(path.name, meta.get("date", ""))
+    return Note(path, meta, body, when, _tags(front), exact)
 
 
 def load_note(path: Path) -> Note:
@@ -79,7 +111,7 @@ def load_note(path: Path) -> Note:
 
 
 def scan_notes(directory: Path) -> Tuple[List[Note], List[Note]]:
-    """Notes newest first, and damaged ones, which only tell which session they belong to."""
+    """Notes newest first, and damaged ones, which at most tell which session they belong to."""
     notes, damaged = [], []
     for path in sorted(Path(directory).glob("*.md")):
         try:
@@ -88,6 +120,9 @@ def scan_notes(directory: Path) -> Tuple[List[Note], List[Note]]:
             skipped(path, e)
             if isinstance(e, UnicodeDecodeError):
                 damaged.append(_note(path, path.read_bytes().decode("utf-8", "replace")))
+            elif not isinstance(e, (FileNotFoundError, IsADirectoryError)):  # it is still there
+                when, exact = _when(path.name)
+                damaged.append(Note(path, {}, "", when, exact=exact, readable=False))
     notes.sort(key=lambda n: n.when.timestamp() if n.when else float("-inf"), reverse=True)
     return notes, damaged
 

@@ -34,9 +34,7 @@ def related(a: Note, b: Note) -> bool:
 
 def older_notes(note: Note, notes: List[Note]) -> List[Note]:
     """The nearest older notes that are still open. Expects notes newest first."""
-    if note.when is None:
-        return []
-    return [n for n in notes if n.when is not None and n.when < note.when
+    return [n for n in notes if n.before(note)
             and n.meta.get("status") not in CLOSED + ("draft",) and related(note, n)][:MAX_OLDER]
 
 

@@ -14,7 +14,7 @@ CONTEXT = 80
 
 
 def _date(note: notes.Note) -> str:
-    return note.when.strftime("%Y-%m-%d %H:%M") if note.when else "(no date)"
+    return note.when.strftime("%Y-%m-%d %H:%M" if note.exact else "%Y-%m-%d") if note.when else "(no date)"
 
 
 def _age(note: notes.Note) -> int:
@@ -37,14 +37,14 @@ def _confirm(args) -> Optional[int]:
 def cmd_link(cfg: Config, args) -> int:
     pending = [n for n in notes.list_notes(cfg.notes_dir) if not n.meta.get("session_id")]
     results = link.plan_links(pending, list(sessions.iter_sessions(cfg.sessions_dir)))
-    unique = [r for r in results if len(r.matches) == 1]
+    unique = [r for r in results if len(r.matches) == 1 and r.note.exact]
     print("Matched: %d" % len(unique))
     for r in unique:
         print("  %s\n    → %s" % (r.note.path.name, r.matches[0].path))
         if args.apply:
             notes.set_meta(r.note.path, {"session_id": r.matches[0].id,
                                          "session_file": str(r.matches[0].path)})
-    for title, group in (("Several candidates, you need to choose", [r for r in results if len(r.matches) > 1]),
+    for title, group in (("Not certain, you need to choose", [r for r in results if r.matches and r not in unique]),
                          ("No session found", [r for r in results if not r.matches])):
         print("%s: %d" % (title, len(group)))
         for r in group:
@@ -138,6 +138,12 @@ def cmd_dream(cfg: Config, args) -> int:
     _hints(cfg, files)
     _orphans(cfg, files)
     jobs, too_long = dream.split_too_long(dream.plan(cfg, args.session, files))
+    if not args.session:
+        jobs, in_use = dream.split_in_use(jobs)
+        if in_use:  # no ": NUMBER" in these hints: scripts take that for work to do
+            print("%d sessions were used in the last 12 hours and are not drafted yet." % len(in_use))
+    if not all(n.readable for n in files.damaged):
+        print("No notes are drafted while a note cannot be read, because it may belong to the same session.")
     for j in too_long:
         print("Session too long to draft a note from; run handoff inside it instead: %s" % j.session.path)
     if not jobs:

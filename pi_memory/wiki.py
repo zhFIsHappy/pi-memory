@@ -67,13 +67,14 @@ class Wiki:
         self.pages: Dict[str, dict] = data.get("pages", {})   # key -> title, summary
         self.facts: List[dict] = data.get("facts", [])
         self.files: List[str] = data.get("files", [])         # pages we created
+        self.failed: Dict[str, int] = data.get("failed", {})  # note path -> failures since it last worked
         self.next_id: int = data.get("next_id", 1)
         self.flagged = dream.State(cfg.state_dir / "state.json").flagged
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(self.path, json.dumps(
-            {k: getattr(self, k) for k in ("notes", "pages", "facts", "files", "next_id")},
+            {k: getattr(self, k) for k in ("notes", "pages", "facts", "files", "failed", "next_id")},
             ensure_ascii=False, indent=1))
 
     def drop(self, note_path: str) -> None:
@@ -210,6 +211,8 @@ def run(cfg: Config, wiki: Wiki, todo: List[Note], files: dream.Files, ask,
         progress: Callable[[str], None] = lambda line: None) -> List[str]:
     """Read notes one by one, saving after each. Returns the failures."""
     failed, in_a_row = [], 0
+    # Notes that keep failing go last, so they cannot use up the failure limit before the others.
+    todo = sorted(todo, key=lambda n: wiki.failed.get(str(n.path), 0))
     for n, note in enumerate(todo, 1):
         if in_a_row >= dream.MAX_FAILURES_IN_A_ROW:
             failed.append("Stopped early. Notes not read: %d" % (len(todo) - n + 1))
@@ -219,8 +222,11 @@ def run(cfg: Config, wiki: Wiki, todo: List[Note], files: dream.Files, ask,
         except runner.ModelError as e:
             failed.append("%s: %s" % (note.path.stem, e))
             in_a_row += 1
+            wiki.failed[str(note.path)] = wiki.failed.get(str(note.path), 0) + 1
+            wiki.save()
             continue
         in_a_row = 0
+        wiki.failed.pop(str(note.path), None)
         wiki.save()
         progress("[%d/%d] %s" % (n, len(todo), note.path.stem))
         if dropped:

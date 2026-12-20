@@ -117,6 +117,10 @@ class RelatedTests(ExpireCase):
         self.assertEqual(len(sent), expire.MAX_OLDER)
         self.assertEqual(sent[0], "old")
 
+    def test_order_within_a_day_is_unknown_without_a_time(self):
+        self.note("2026-12-02-some-dateonly.md")
+        self.assertEqual(self.compared(), [("new", ["old"]), ("dateonly", ["old"])])
+
     def test_superseded_note_is_not_checked_again(self):
         self.pair("a")
         notes.set_meta(self.notes / "2026-12-01 2000 a.md", {"status": "superseded"})

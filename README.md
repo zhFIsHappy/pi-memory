@@ -14,7 +14,7 @@ Check what it prints, then run the same command without `--dry-run`. With `--run
 
 Nothing about your computer is assumed. The installer asks Pi's own settings (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `sessionDir`) and your `PATH` where things are. If it cannot find something, it changes nothing and tells you which option to add. `./install.sh --help` lists them all.
 
-It writes a config file, links `mem` into a folder in your `PATH`, links three skills and the `/handoff` command into Pi's folders, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`, then run `./install.sh` again to link new skills; it keeps your config.
+It writes a config file, links `mem` into a folder in your `PATH`, links three skills and the `/handoff` command into Pi's folders, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name; if you already have a skill called `handoff`, `pickup` or `dream`, it names it so you can merge them. The links point into this folder, so don't move or delete it. Update with `git pull`, then run `./install.sh` again to link new skills; it keeps your config.
 
 ## Commands
 
@@ -31,7 +31,7 @@ It writes a config file, links `mem` into a folder in your `PATH`, links three s
 | `mem wiki [--dry-run]` | Update the wiki pages from the notes | No; writes only in the wiki folder |
 | `mem config [KEY]` | Show the settings in use | No |
 
-In Pi, `/handoff what comes next` saves the session as a note and continues from that note in a new session. The note is found by session id, so sessions running in parallel don't get mixed up. To continue later, say `handoff` to only save the note, and `pickup` in a new session: it takes this project's open note, or asks if there are several. `/skill:dream` runs the checks. Session files are never written to.
+In Pi, `/handoff what comes next` saves the session as a note and continues from that note in a new session. The note is found by session id, so sessions running in parallel don't get mixed up. To continue later, say `handoff` to only save the note, and `pickup` in a new session: it takes this project's newest open note, or the one whose title matches the word you add. `/skill:dream` runs the checks. Session files are never written to.
 
 `mem dream` sends session and note text, and `mem wiki` sends note text, to the model you configure. Make sure that is allowed for your data.
 
@@ -53,6 +53,12 @@ A project is a git repository; all its worktrees count as the same one. Outside 
 ## Outdated notes
 
 `mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. `mem apply REPORT --only 1,3` also records the other numbers as skipped, and `--none` skips all; `mem stats` adds this up. What you adopted or skipped is not reported again unless there is new evidence. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
+
+## Dates
+
+A note's date comes from the start of its file name (`2026-12-20 1015 topic.md`; `2026-12-20-topic.md` and `20261220-1015` work too), otherwise from its `date` property. Notes with only a day are never linked to a session automatically. Notes without any date are listed last and not compared.
+
+`mem dream` waits 12 hours after a session was last used before it drafts a note for it, unless you name the session.
 
 ## Config
 

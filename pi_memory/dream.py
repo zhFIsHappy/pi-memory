@@ -6,6 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field as default
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -43,6 +44,7 @@ DRAFT_PROMPT = (
 
 MIN_USER_MESSAGES = 3
 MAX_FAILURES_IN_A_ROW = 3
+IN_USE = timedelta(hours=12)  # a session used this recently may still go on in another window
 MAX_WHOLE_CHARS = 150000  # drafts and audits send a session in one prompt; it must fit the judge
 
 
@@ -198,6 +200,8 @@ def plan(cfg: Config, session_id: Optional[str] = None, files: Optional[Files] =
     all_notes = files.notes + files.damaged
     unlinked = [n for n in all_notes if not n.meta.get("session_id")]
     may_have_note = {s.id for r in link.plan_links(unlinked, sessions) for s in r.matches}
+    # A note that cannot be read may belong to any session, so a draft could be a duplicate.
+    can_draft = all(n.readable for n in files.damaged)
     for s in sessions:
         if session_id and not s.id.startswith(session_id):
             continue
@@ -212,7 +216,7 @@ def plan(cfg: Config, session_id: Optional[str] = None, files: Optional[Files] =
                 messages = [m for m in messages if m.line > old["line"]]
             if messages:
                 jobs.append(Job(s, note, messages, "check"))
-        if (not own and s.id not in state.drafted and s.id not in may_have_note
+        if (can_draft and not own and s.id not in state.drafted and s.id not in may_have_note
                 and sum(m.role == "user" for m in s.messages) >= MIN_USER_MESSAGES):
             jobs.append(Job(s, None, s.messages, "draft"))
     for note in files.notes:
@@ -230,6 +234,14 @@ def split_too_long(jobs: List[Job]) -> Tuple[List[Job], List[Job]]:
     def fits(job: Job) -> bool:
         return job.kind != "draft" or len(render(job.messages)) <= MAX_WHOLE_CHARS
     return [j for j in jobs if fits(j)], [j for j in jobs if not fits(j)]
+
+
+def split_in_use(jobs: List[Job]) -> Tuple[List[Job], List[Job]]:
+    """Jobs to run, and drafts that would miss the rest of their session."""
+    since = datetime.now().astimezone() - IN_USE
+    def going_on(job: Job) -> bool:
+        return job.kind == "draft" and job.session.end > since
+    return [j for j in jobs if not going_on(j)], [j for j in jobs if going_on(j)]
 
 
 def _sort_audit(audited: List[Finding], found: List[Finding]) -> Tuple[List[Finding], List[Finding]]:

@@ -1,6 +1,7 @@
 """Dream reports, and the one function that writes corrections into notes."""
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -149,10 +150,16 @@ def apply(report_path: Path, only: Optional[List[int]] = None) -> int:
     """Append chosen corrections to their notes, or set their status. Body text is never changed."""
     data = json.loads(Path(report_path).read_text(encoding="utf-8"))
     today, written, adopted = datetime.now().strftime("%Y-%m-%d"), 0, set()
+    unknown = set(only or []) - {f["id"] for f in data["findings"]}
+    if unknown:
+        raise ValueError("no such number: %s" % ", ".join(map(str, sorted(unknown))))
     for f in data["findings"]:
         path = Path(f["note"])
         wanted = f["source"] not in ("audit_same", "status") if only is None else f["id"] in only
-        if not wanted or not path.exists():
+        if not wanted:
+            continue
+        if not path.exists():
+            print("Number %d not written, the note is not there any more: %s" % (f["id"], path), file=sys.stderr)
             continue
         adopted.add(f["id"])
         if f.get("status"):

@@ -1,7 +1,10 @@
 import contextlib
 import io
 import json
+import os
 import re
+import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from pi_memory import cli, config, dream, expire, notes, report
@@ -226,8 +229,21 @@ class AuditMergeTests(BatchCase):
 
     def test_picking_numbers_records_the_others_as_skipped(self):
         path = self.findings("one", "two", "three")
-        report.apply(path, [1, 99])
+        report.apply(path, [1])
         self.assertEqual(self.decided(path), ([1], [2, 3]))
+
+    def test_unknown_number_changes_and_records_nothing(self):
+        path = self.findings("one", "two")
+        before = self.snapshot(self.home)
+        code, out = self.mem("apply", str(path), "--only", "1,99")
+        self.assertEqual((code, self.snapshot(self.home)), (1, before))
+        self.assertIn("99", out)
+
+    def test_note_that_is_gone_is_named(self):
+        path = self.findings("one", "two")
+        note = next(self.notes.glob("*.md"))
+        note.unlink()
+        self.assertIn(str(note), self.mem("apply", str(path), "--only", "1")[1])
 
     def test_number_picked_later_is_no_longer_skipped(self):
         path = self.findings("one", "two", "three")
@@ -250,7 +266,8 @@ class AuditMergeTests(BatchCase):
     def test_finding_for_a_deleted_note_is_not_counted_as_adopted(self):
         path = self.findings("one", "two")
         next(self.notes.glob("*.md")).unlink()
-        report.apply(path, [1])
+        with contextlib.redirect_stderr(io.StringIO()):
+            report.apply(path, [1])
         self.assertEqual(self.decided(path), ([], [2]))
 
     def test_stats_add_up_all_reports(self):
@@ -362,7 +379,8 @@ class ApplyTests(BatchCase):
         self.assertEqual(dream.plan(self.cfg), [])
 
     def test_apply_only_selected(self):
-        self.assertEqual(report.apply(self.report, [2]), 0)
+        with self.assertRaises(ValueError):
+            report.apply(self.report, [2])
         self.assertEqual(self.n.read_text(), self.before)
 
     def test_apply_stays_inside_existing_section(self):
@@ -427,6 +445,23 @@ class DraftTests(BatchCase):
         self.assertEqual(dream.plan(self.cfg), [])
         self.assertIn("mem link", self.mem("dream", "--dry-run")[1])
 
+    def test_session_with_a_note_of_that_day_is_not_drafted(self):
+        write_session(self.sessions, self.proj, TALK, "solo")
+        self.note("2026-12-01-old.md")
+        self.assertEqual(dream.plan(self.cfg), [])
+        before = self.snapshot(self.notes)
+        self.assertIn("solo", self.mem("link", "--apply")[1])
+        self.assertEqual(self.snapshot(self.notes), before)
+
+    def test_recently_used_session_is_not_drafted_yet_unless_named(self):
+        write_session(self.sessions, self.proj, TALK, "fresh",
+                      datetime.now(timezone.utc) - timedelta(hours=1))
+        code, out = self.mem("dream", "--dry-run")
+        self.assertIn("Nothing to do", out)
+        self.assertIn("not drafted yet", out)
+        self.assertNotRegex(out, r": [1-9]")
+        self.assertIn("notes to draft: 1", self.mem("dream", "--dry-run", "--session", "fresh")[1])
+
     def test_current_pi_session_skipped_unless_named(self):
         write_session(self.sessions, self.proj, TALK, "live")
         with mock.patch.dict("os.environ", {"PI_SESSION_ID": "live"}):
@@ -444,6 +479,16 @@ class DamagedNoteTests(BatchCase):
             n.write_bytes(n.read_bytes() + b"caf\xe9\n")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(dream.plan(self.cfg), [])
+
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_nothing_is_drafted_while_a_note_cannot_be_read(self):
+        write_session(self.sessions, self.proj, TALK, "a")
+        note = self.note("2026-12-01 2000 a.md", extra="session_id: a\n")
+        note.chmod(0)
+        code, out = self.mem("dream", "--dry-run")
+        self.assertIn("Nothing to do", out)
+        self.assertIn("No notes are drafted", out)
 
 
 class DreamCommandTests(BatchCase):
