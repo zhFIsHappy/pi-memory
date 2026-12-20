@@ -1,8 +1,7 @@
 ---
 name: handoff
-description: Use when the user wants to clear the context window, start a fresh session, or hand the current work to a new agent, and needs the session saved to their Obsidian vault first.
+description: Use when the user says "handoff", or wants to clear the context window, start a fresh session, or hand the current work to a new agent, and needs the session saved to their Obsidian vault first.
 argument-hint: "What will the next session focus on?"
-disable-model-invocation: true
 ---
 
 # Handoff to Obsidian
@@ -26,7 +25,7 @@ The note is these parts, in this order:
    printf '%s\n%s\n' "$PI_SESSION_ID" "$PI_SESSION_FILE"
    ```
    If a value is empty, leave that key empty. Never guess or search for a session file.
-2. **Resume prompt**: one fenced block the user pastes into the new session. It says what to read (this note's path) and the single next action.
+2. **Resume prompt**: one fenced block that the `pickup` skill follows in the new session. It says what to read (this note's path) and the single next action.
 3. **Goal**: what the user is trying to achieve and why, in their words.
 4. **Current state**: what is done, what is in progress, what is untouched.
 5. **Decisions**: each choice made, marked *user's call* or *Claude's call*.
@@ -41,4 +40,4 @@ If the user passed arguments, treat them as the next session's focus: put that w
 
 - Redact secrets, tokens, passwords, and personal identifiers.
 - Content already in a committed spec, plan, or file is referenced by path, not restated.
-- After saving, reply with the note's full path and the resume prompt, nothing else.
+- After saving, reply with the note's full path and one line telling the user to open a new session and say `pickup` (or `pickup <word from the title>` if they are running several), nothing else. The resume prompt stays in the note.

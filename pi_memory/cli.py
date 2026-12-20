@@ -104,12 +104,23 @@ def _hints(cfg: Config, files: dream.Files) -> None:
         print("Older notes that may match a session: %d. Run mem link first so they can be checked." % count)
 
 
+def _orphans(cfg: Config, files: dream.Files) -> None:
+    known = {s.id for s in files.sessions}
+    lost = [n for n in files.notes if n.meta.get("session_id") and n.meta["session_id"] not in known
+            and n.meta.get("status") not in CLOSED + ("draft",)]
+    if lost:
+        print("%d notes cannot be checked, because their session is not in %s:" % (len(lost), cfg.sessions_dir))
+        for n in lost:
+            print("  %s" % n.path.stem)
+
+
 def cmd_dream(cfg: Config, args) -> int:
     files = dream.load(cfg)
     if args.session and not any(s.id.startswith(args.session) for s in files.sessions):
         print("No such session: %s" % args.session, file=sys.stderr)
         return 1
     _hints(cfg, files)
+    _orphans(cfg, files)
     jobs, too_long = dream.split_too_long(dream.plan(cfg, args.session, files))
     for j in too_long:
         print("Session too long to draft a note from; run handoff inside it instead: %s" % j.session.path)

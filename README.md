@@ -14,7 +14,7 @@ Check what it prints, then run the same command without `--dry-run`. With `--run
 
 Nothing about your computer is assumed. The installer asks Pi's own settings (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `sessionDir`) and your `PATH` where things are. If it cannot find something, it changes nothing and tells you which option to add. `./install.sh --help` lists them all.
 
-It writes a config file, links `mem` into a folder in your `PATH`, links two skills into Pi's skills folder, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`.
+It writes a config file, links `mem` into a folder in your `PATH`, links three skills into Pi's skills folder, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`, then run `./install.sh` again to link new skills; it keeps your config.
 
 ## Commands
 
@@ -30,7 +30,7 @@ It writes a config file, links `mem` into a folder in your `PATH`, links two ski
 | `mem wiki [--dry-run]` | Update the wiki pages from the notes | No; writes only in the wiki folder |
 | `mem config [KEY]` | Show the settings in use | No |
 
-In Pi, use `/skill:handoff` and `/skill:dream`. Session files are never written to.
+In Pi, say `handoff` to save the session as a note and `pickup` in a new session to continue from it. `/skill:dream` runs the checks. Session files are never written to.
 
 `mem dream` sends session and note text, and `mem wiki` sends note text, to the model you configure. Make sure that is allowed for your data.
 
@@ -41,8 +41,13 @@ In Pi, use `/skill:handoff` and `/skill:dream`. Session files are never written 
 - A subject gets a page once two notes mention it. Until then, `Index.md` links straight to the one note.
 - Every fact links to its note, and its supporting quote must really occur there. Obsidian's backlinks and graph then work both ways.
 - A newer note can replace an older fact, which moves to "No longer true". Facts of superseded or deleted notes disappear.
+- Reading a changed note again keeps its earlier facts while their quotes are still in it.
 - Notes linked to a Pi session are used only after `mem dream` has checked them. Statements it reported as wrong are left out.
 - Text you write above or below the marked block is kept. Pages you made yourself, or edited inside the block, are never overwritten.
+
+## Projects
+
+A project is a git repository; all its worktrees count as the same one. Outside a repository it is the folder. `mem dream` names open notes it cannot check because their session is not in `sessions_dir`.
 
 ## Outdated notes
 

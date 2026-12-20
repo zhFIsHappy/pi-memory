@@ -17,14 +17,27 @@ def _too_broad(path: Path) -> bool:
     return path == real("~") or path == Path(path.anchor)
 
 
+def _main_repository(root: Path) -> Path:
+    """For a git worktree, the repository it belongs to; otherwise the folder itself."""
+    try:
+        link = (root / ".git").read_text(encoding="utf-8")
+        git = root / link.split("gitdir:", 1)[1].strip()
+        common = real(str(git / (git / "commondir").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError, IndexError):  # a normal repository or a submodule
+        return root
+    main = common.parent if common.name == ".git" else common
+    return root if _too_broad(main) else main
+
+
 def project_root(path: str) -> Path:
-    """Nearest git root, except that a repo covering the whole home folder is not a project."""
+    """Nearest git root, except that a repo covering the whole home folder is not a project.
+    All worktrees of a repository share one root."""
     here = real(path)
     for parent in [here] + list(here.parents):
         if _too_broad(parent):
             break
         if (parent / ".git").exists():
-            return parent
+            return _main_repository(parent)
     return here
 
 

@@ -193,7 +193,7 @@ def main(argv: List[str]) -> int:
     else:
         print("Kept the existing config: %s" % setup.config)
     ok = _link(ROOT / "bin/mem", setup.bin / "mem", dry)
-    for name in ("handoff", "dream"):
+    for name in ("handoff", "pickup", "dream"):
         source, shared = ROOT / "skills" / name, _path("~/.agents/skills") / name
         if not args.skills and os.path.realpath(str(shared)) == str(source):
             continue  # an earlier version linked it there, and Pi reads that folder too

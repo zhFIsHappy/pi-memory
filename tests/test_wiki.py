@@ -184,6 +184,88 @@ class StaleTests(WikiCase):
         self.assertNotIn("logo blue", self.page("S"))
         self.assertIn("logo green", self.page("S"))
 
+    def append(self, note, text="more"):
+        with open(note, "a") as f:
+            f.write(text + "\n")
+
+    def test_replaced_fact_stays_replaced_when_the_newer_note_is_read_again(self):
+        self.build()
+        self.append(self.c)
+        self.replies["c"] = []
+        self.build()
+        current, old = self.page("S").split("## No longer true")
+        self.assertNotIn("port 80", current)
+        self.assertIn("- port 90", current)
+        self.assertIn("~~port 80~~", old)
+
+    def test_replaced_fact_stays_replaced_when_its_own_note_is_read_again(self):
+        self.build()
+        self.append(self.a)
+        self.replies["a"] = [fact("S", "port 80")]
+        self.build()
+        current, old = self.page("S").split("## No longer true")
+        self.assertNotIn("port 80", current)
+        self.assertEqual(old.count("port 80"), 1)
+
+    def test_replaced_fact_returns_when_the_statement_replacing_it_is_gone(self):
+        self.build()
+        self.c.write_text(self.c.read_text().replace("port 90", "nothing"))
+        self.replies["c"] = []
+        self.build()
+        self.assertIn("- port 80", self.page("S"))
+        self.assertNotIn("No longer true", self.page("S"))
+
+    def test_replaced_fact_returns_when_the_statement_replacing_it_was_wrong(self):
+        self.build()
+        state = dream.State(config.load_config().state_dir / "state.json")
+        state.flag(self.c, ["port 90"])
+        state.save()
+        self.append(self.c, "\n## Corrections\n\n- it was 80 after all")
+        self.replies["c"] = []
+        self.build()
+        self.assertIn("- port 80", self.page("S"))
+
+    def test_replacement_recorded_by_an_earlier_version_is_kept(self):
+        self.build()
+        path = config.load_config().state_dir / "wiki.json"
+        data = json.loads(path.read_text())
+        for f in data["facts"]:
+            f.pop("replaced_quote", None)
+        path.write_text(json.dumps(data))
+        self.append(self.c)
+        self.replies["c"] = []
+        self.build()
+        self.assertIn("~~port 80~~", self.page("S"))
+
+    def test_fact_the_model_leaves_out_stays_while_its_quote_is_in_the_note(self):
+        self.build()
+        self.append(self.b)
+        self.replies["b"] = []
+        self.build()
+        self.assertIn("- logo blue", self.page("S"))
+
+    def test_fact_picked_again_is_updated_not_duplicated(self):
+        self.build()
+        self.append(self.b)
+        self.replies["b"] = [fact("S", "the logo is blue", "logo blue")]
+        self.build()
+        self.assertIn("- the logo is blue", self.page("S"))
+        self.assertNotIn("- logo blue", self.page("S"))
+
+    def test_note_can_replace_its_own_earlier_fact(self):
+        self.build()
+        self.append(self.b, "logo green")
+
+        def reply(prompt):
+            facts = json.loads(prompt.split("<facts>")[1].split("</facts>")[0])
+            own = [f["id"] for f in facts if f.get("own")]
+            self.assertEqual(len(own), 1)
+            return [fact("S", "logo green", replaces=own)]
+        self.replies["b"] = reply
+        self.build()
+        self.assertIn("- logo green", self.page("S"))
+        self.assertNotIn("logo blue", self.page("S"))
+
     def test_failure_keeps_old_facts_and_is_retried(self):
         self.build()
         with open(self.b, "a") as f:

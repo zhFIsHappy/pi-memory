@@ -22,7 +22,9 @@ PROMPT = (
     "gotchas, where things are. Leave out progress, next steps and anything that goes stale within "
     "days. A subject is a project, tool, service or concept with a short specific name; reuse an "
     "existing name exactly when it is the same thing. Corrections in the note override its earlier "
-    "text. Do not add what an existing fact already says, or what a later dated fact contradicts. "
+    "text. Facts marked \"own\" were taken from this note earlier and are kept; list them in "
+    "replaces only if the note now says otherwise. "
+    "Do not add what an existing fact already says, or what a later dated fact contradicts. "
     "Write in the note's language and redact secrets. At most 12 items, each: {\"subject\": \"name\", "
     "\"summary\": \"what the subject is, under 100 chars\", \"fact\": \"one sentence, under 200 "
     "chars\", \"quote\": \"exact contiguous substring of the note that supports it, under 150 "
@@ -81,10 +83,13 @@ class Wiki:
                 f["replaced_by"] = None
         self.notes.pop(note_path, None)
 
+    def wrong(self, note_path: str, quote: str) -> bool:
+        """Whether the quote rests on a statement that a check reported as wrong."""
+        return any(overlap(quote, bad) for bad in self.flagged.get(note_path, []))
+
     def visible(self) -> List[dict]:
         """Facts, without those resting on a statement that a check reported as wrong."""
-        return [f for f in self.facts if f["from_correction"] or not any(
-            overlap(f["quote"], bad) for bad in self.flagged.get(f["note"], []))]
+        return [f for f in self.facts if f["from_correction"] or not self.wrong(f["note"], f["quote"])]
 
     def by_page(self) -> Dict[str, List[dict]]:
         pages: Dict[str, List[dict]] = {}
@@ -120,24 +125,41 @@ def prune(wiki: Wiki, files: dream.Files) -> None:
         wiki.drop(path)
 
 
-def _context(wiki: Wiki, note: Note, files: dream.Files) -> List[dict]:
+def _replacement_stands(wiki: Wiki, fact: dict, own: List[dict], body: str, original: str) -> bool:
+    """Whether the note being read again still shows that this fact is no longer true."""
+    quote = fact.get("replaced_quote")
+    if quote is None:  # recorded before quotes were kept: the note must still say something about it
+        return any(f["page"] == fact["page"] and not f["replaced_by"] for f in own)
+    quote = norm(quote)
+    return quote in body and (quote not in original or not wiki.wrong(fact["replaced_by"], quote))
+
+
+def _context(wiki: Wiki, note: Note, files: dream.Files, own: List[dict], reopened: List[dict]) -> List[dict]:
     related = {str(n.path) for n in files.notes if n.path != note.path and expire.related(note, n)}
     body = _key(note.body)
     near = {f["page"] for f in wiki.facts if f["note"] in related} | {k for k in wiki.pages if k in body}
-    facts = [f for f in wiki.visible()
+    visible = wiki.visible()
+    first = [f for f in visible if f in reopened or (f in own and not f["replaced_by"])]
+    facts = [f for f in visible
              if f["page"] in near and f["note"] != str(note.path) and not f["replaced_by"]]
-    return sorted(facts, key=lambda f: f["date"], reverse=True)[:MAX_CONTEXT_FACTS]
+    return first + sorted(facts, key=lambda f: f["date"], reverse=True)[:MAX_CONTEXT_FACTS]
 
 
 def read_note(cfg: Config, wiki: Wiki, note: Note, files: dream.Files, ask) -> int:
-    """Replace the note's facts with what the model picks now. Returns how many were dropped."""
+    """Add what the model picks from the note. Facts taken from it earlier stay while their quote
+    is still in it, so reading it again cannot lose them. Returns how many picks were dropped."""
     path, date = str(note.path), note.when.strftime("%Y-%m-%d %H:%M") if note.when else ""
-    context = _context(wiki, note, files)
+    body, original = norm(note.body), norm(checkable_text(note))
+    own = [f for f in wiki.facts if f["note"] == path and norm(f["quote"]) in body]
+    reopened = [f for f in wiki.facts if f["replaced_by"] == path
+                and not _replacement_stands(wiki, f, own, body, original)]
+    context = _context(wiki, note, files, own, reopened)
     live = wiki.by_page()
     prompt = "<subjects>\n%s\n</subjects>\n<facts>%s</facts>\n<note name=\"%s\" date=\"%s\">\n%s\n</note>" % (
         "\n".join("%s: %s" % (p["title"], p["summary"]) for k, p in sorted(wiki.pages.items()) if k in live),
-        json.dumps([{"id": f["id"], "subject": wiki.pages[f["page"]]["title"], "fact": f["text"],
-                     "date": f["date"]} for f in context], ensure_ascii=False),
+        json.dumps([dict({"id": f["id"], "subject": wiki.pages[f["page"]]["title"], "fact": f["text"],
+                          "date": f["date"]}, **({"own": True} if f in own else {}))
+                    for f in context], ensure_ascii=False),
         note.path.stem, date, note.body.strip())
     if len(prompt) > dream.MAX_WHOLE_CHARS:
         raise runner.ModelError("Note too long for the wiki (%d characters, limit %d)" % (
@@ -145,26 +167,41 @@ def read_note(cfg: Config, wiki: Wiki, note: Note, files: dream.Files, ask) -> i
     items = ask_complete(ask, cfg, cfg.judge, PROMPT, prompt, lambda i: bool(
         "quote" in i and _line(field(i, "fact")) and clean_title(field(i, "subject"))))
 
-    body, original = norm(note.body), norm(checkable_text(note))
     good = [i for i in items if quoted(i, "quote", body)]
-    wiki.drop(path)
-    older = {str(f["id"]): f for f in context if date and f["date"] and f["date"] <= date}
+    wiki.facts = [f for f in wiki.facts if f["note"] != path or f in own]
+    for f in reopened:
+        f["replaced_by"] = None
+    older = {str(f["id"]): f for f in context if f in own or (date and f["date"] and f["date"] <= date)}
+    before = list(own)
     for i in good[:MAX_FACTS]:
+        same = next((f for f in before if norm(f["quote"]) == norm(field(i, "quote"))), None)
+        if same and same["replaced_by"]:
+            continue  # a newer note showed this is no longer true
         title = unicodedata.normalize("NFC", clean_title(field(i, "subject")))
         key = _key(title)
         if key == "index":
             title, key = title + " (subject)", key + " (subject)"
         page = wiki.pages.setdefault(key, {"title": title, "summary": ""})
         page["summary"] = _line(field(i, "summary"))[:150] or page["summary"]
-        wiki.facts.append({
-            "id": wiki.next_id, "page": key, "note": path, "date": date, "text": _line(field(i, "fact")),
-            "quote": field(i, "quote"), "from_correction": not quoted(i, "quote", original),
-            "replaced_by": None})
-        wiki.next_id += 1
+        new = {"page": key, "note": path, "date": date, "text": _line(field(i, "fact")),
+               "quote": field(i, "quote"), "from_correction": not quoted(i, "quote", original),
+               "replaced_by": None}
+        if same:
+            same.update(new)
+            before.remove(same)
+        else:
+            wiki.facts.append(dict(new, id=wiki.next_id))
+            wiki.next_id += 1
         replaces = i.get("replaces")
         for n in replaces if isinstance(replaces, list) else []:
-            if str(n) in older:
-                older[str(n)]["replaced_by"] = path
+            old = older.get(str(n))
+            if old is None:
+                continue
+            if old["note"] != path:
+                old.update(replaced_by=path, replaced_quote=field(i, "quote"))
+            elif old in before:  # not one this reply has just picked again
+                before.remove(old)
+                wiki.facts.remove(old)
     wiki.notes[path] = _hash(note.body)
     return len(items) - len(good)
 

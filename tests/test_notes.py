@@ -91,6 +91,39 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(self.same("repo/src", "repo/docs"))
         self.assertEqual(projects.project_root(str(self.home / "repo/src")), self.home / "repo")
 
+    def worktree(self, name, common):
+        """Lay out what `git worktree add` writes."""
+        git = self.home / common / "worktrees" / name
+        git.mkdir(parents=True)
+        (git / "commondir").write_text("../..\n")
+        (self.home / name / "src").mkdir(parents=True)
+        (self.home / name / ".git").write_text("gitdir: %s\n" % git)
+
+    def test_worktrees_belong_to_the_main_repository(self):
+        self.worktree("wt1", "repo/.git")
+        self.worktree("wt2", "repo/.git")
+        self.assertTrue(self.same("repo", "wt1/src"))
+        self.assertTrue(self.same("wt1", "repo/docs"))
+        self.assertTrue(self.same("wt1", "wt2"))
+        self.assertFalse(self.same("wt1", "a"))
+
+    def test_worktrees_of_a_bare_repository_belong_together(self):
+        self.worktree("wt1", "bare.git")
+        self.worktree("wt2", "bare.git")
+        self.assertTrue(self.same("wt1", "wt2"))
+
+    def test_worktree_of_the_home_repository_is_its_own_project(self):
+        self.worktree("wt1", ".git")
+        self.assertTrue(self.same("wt1", "wt1/src"))
+        self.assertFalse(self.same("wt1", "a"))
+        self.assertFalse(self.same("", "wt1"))
+
+    def test_submodule_is_its_own_project(self):
+        (self.home / "repo/.git/modules/sub").mkdir(parents=True)
+        (self.home / "repo/sub").mkdir()
+        (self.home / "repo/sub/.git").write_text("gitdir: ../.git/modules/sub\n")
+        self.assertFalse(self.same("repo/docs", "repo/sub"))
+
     def test_project_with_prose_or_missing_dir(self):
         self.assertFalse(projects.same_project("/x/y (cwd at end; not code)", "/x/y"))
         self.assertFalse(projects.same_project("", str(self.home)))

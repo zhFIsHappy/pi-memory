@@ -367,6 +367,17 @@ class DreamCommandTests(BatchCase):
     def test_unknown_session_is_an_error(self):
         self.assertEqual(self.mem("dream", "--session", "zzz", "--yes")[0], 1)
 
+    def test_notes_whose_session_is_not_found_are_named(self):
+        self.note("2026-12-01 2000 orphan.md", extra="session_id: elsewhere\n")
+        self.note("2026-12-01 2000 closed.md", extra="session_id: elsewhere\nsuperseded_by: x\n")
+        notes.set_status(self.notes / "2026-12-01 2000 closed.md", "superseded")
+        code, out = self.mem("dream", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("orphan", out)
+        self.assertNotIn("closed", out)
+        hint = out[:out.index("Notes to check")]
+        self.assertNotRegex(hint, r": [1-9]")  # scripts look for this to see if there is work
+
     def test_bad_report_path_is_an_error(self):
         self.assertEqual(self.mem("apply", "/nope.json")[0], 1)
 

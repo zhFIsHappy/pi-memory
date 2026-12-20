@@ -62,7 +62,7 @@ class InstallTests(unittest.TestCase):
             str(self.notes), str(self.agent / "sessions"), str(self.home / "My Vault/Wiki"),
             str(self.home / "st/pi-memory"), "claude"))
         self.assertEqual((self.bin / "mem").resolve(), ROOT / "bin/mem")
-        for s in ("handoff", "dream"):
+        for s in ("handoff", "pickup", "dream"):
             self.assertEqual((self.agent / "skills" / s).resolve(), ROOT / "skills" / s)
         self.assertIn(LINE, (self.agent / "AGENTS.md").read_text())
         self.assertFalse((self.home / ".pi").exists() or (self.home / ".local").exists()
