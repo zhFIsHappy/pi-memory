@@ -257,8 +257,9 @@ class AuditMergeTests(BatchCase):
         code, out = self.mem("stats")
         self.assertEqual(code, 0)
         self.assertIn("No findings yet", out)
-        report.apply(self.findings("one", "two", "three"), [1])
+        first = self.findings("one", "two", "three")
         self.findings("four", "five")
+        report.apply(first, [1])
         (self.cfg.state_dir / "reports/broken.json").write_text("{")
         code, out = self.mem("stats")
         self.assertEqual(code, 0)
@@ -266,6 +267,61 @@ class AuditMergeTests(BatchCase):
         self.assertIn("Errors found: 3 reported, 1 adopted, 1 skipped, 1 undecided", rows)
         self.assertIn("Corrected differently by the audit: 2 reported, 0 adopted, 1 skipped, 1 undecided", rows)
         self.assertIn("Total: 5 reported, 1 adopted, 2 skipped, 2 undecided", rows)
+
+    def judge(self, **changes):
+        """A model whose judge reports the port, with some fields changed."""
+        model = FakeModel()
+
+        def ask(cfg, spec, system, prompt):
+            items = model(cfg, spec, system, prompt)
+            return [dict(i, **changes) for i in items] if system == dream.JUDGE_PROMPT else items
+        return ask
+
+    def decide_then_recheck(self, only, model):
+        """Decide on the one finding, change the note so it is checked again, and return that report."""
+        _, n = self.pair("a")
+        first = self.dream(FakeModel())
+        report.apply(first, only)
+        n.write_text(n.read_text().replace("in a", "in a, edited"))
+        return first, self.dream(model)
+
+    def test_skipped_finding_is_not_listed_again(self):
+        first, second = self.decide_then_recheck([], self.judge(correction="it is 90 now"))
+        self.assertEqual(self.data(second)["findings"], [])
+        md = second.with_suffix(".md").read_text()
+        self.assertIn("you decided on before: 1", md)
+        self.assertIn(first.stem, md)
+
+    def test_adopted_finding_is_not_listed_again(self):
+        _, second = self.decide_then_recheck([1], FakeModel())
+        self.assertEqual(self.data(second)["findings"], [])
+
+    def test_skipped_finding_with_new_evidence_is_listed(self):
+        _, second = self.decide_then_recheck([], self.judge(evidence="thanks", loc="L6"))
+        self.assertEqual(len(self.data(second)["findings"]), 1)
+
+    def test_other_statement_with_the_same_evidence_is_listed(self):
+        _, second = self.decide_then_recheck([], self.judge(note_text="done in a"))
+        self.assertEqual(len(self.data(second)["findings"]), 1)
+
+    def test_finding_nobody_decided_on_is_listed_again(self):
+        _, n = self.pair("a")
+        self.dream(FakeModel())
+        n.write_text(n.read_text().replace("in a", "in a, edited"))
+        self.assertEqual(len(self.data(self.dream(FakeModel()))["findings"]), 1)
+
+    def test_newer_note_with_a_new_quote_counts_as_new_evidence(self):
+        _, n = self.pair("a")
+        def add(quote):
+            rep = report.Report(self.cfg.state_dir / "reports")
+            rep.add_findings(n, [dream.Finding("port is 80", "90", quote, "[[newer]]")], "newer")
+            rep.add_findings(n, [dream.Finding("", "finished", quote, "[[newer]]", status="done")], "status")
+            rep.data["finished"] = True
+            rep.save()
+            return rep
+        report.apply(add("first quote").path, [])
+        self.assertEqual(len(add("first quote").data["findings"]), 0)
+        self.assertEqual(len(add("second quote").data["findings"]), 2)
 
     def test_unverified_evidence_is_marked_in_report_and_note(self):
         self.cfg.audit_every = 1

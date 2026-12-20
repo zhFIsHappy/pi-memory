@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from .evidence import overlap
 from .notes import atomic_write, read_raw, set_status
 from .warn import skipped as skipped_file
 
@@ -34,6 +35,30 @@ def interrupted(directory: Path) -> List[Path]:
     return found
 
 
+def _decided(directory: Path) -> List[dict]:
+    """Findings the user adopted or skipped in earlier reports."""
+    found = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        ids = set(data.get("adopted", []) + data.get("skipped", []))
+        found += [dict(f, report=path.stem) for f in data.get("findings", []) if f["id"] in ids]
+    return found
+
+
+def _repeats(new: dict, old: dict) -> bool:
+    """The same claim about the same note on the same evidence. With new evidence it counts as new."""
+    if new["note"] != old["note"] or new["status"] != old.get("status", ""):
+        return False
+    if not new["status"] and not overlap(new["note_text"], old["note_text"]):
+        return False
+    # A session line never changes, so the same line is the same evidence however it is quoted.
+    same_line = new["loc"] == old["loc"] and re.fullmatch(r"L\d+", new["loc"])
+    return bool(same_line) or overlap(new["evidence"], old["evidence"])
+
+
 class Report:
     def __init__(self, directory: Path):
         directory.mkdir(parents=True, exist_ok=True)
@@ -45,7 +70,8 @@ class Report:
                 break
             n += 1
         self.data = {"created": now.isoformat(timespec="seconds"), "finished": False,
-                     "jobs": [], "findings": []}
+                     "jobs": [], "findings": [], "repeated": []}
+        self.decided = _decided(directory)
 
     def add_job(self, kind, session, note) -> dict:
         entry = {"kind": kind, "session": session.id if session else None,
@@ -56,11 +82,14 @@ class Report:
 
     def add_findings(self, note_path: Path, findings, source: str) -> None:
         for f in findings:
-            self.data["findings"].append({
-                "id": len(self.data["findings"]) + 1, "note": str(note_path), "source": source,
-                "note_text": f.note_text, "correction": f.correction,
-                "evidence": f.evidence, "loc": f.loc, "verified": f.verified,
-                "status": f.status, "by": f.by})
+            new = {"note": str(note_path), "source": source, "note_text": f.note_text,
+                   "correction": f.correction, "evidence": f.evidence, "loc": f.loc,
+                   "verified": f.verified, "status": f.status, "by": f.by}
+            before = next((old for old in self.decided if _repeats(new, old)), None)
+            if before:
+                self.data["repeated"].append(dict(new, report=before["report"], decided=before["id"]))
+            else:
+                self.data["findings"].append(dict(new, id=len(self.data["findings"]) + 1))
 
     def save(self) -> None:
         atomic_write(self.path, json.dumps(self.data, ensure_ascii=False, indent=1))
@@ -101,6 +130,10 @@ def render(data: dict) -> str:
         "- **%s**: %s (“%s” %s)" % (Path(j["note"]).stem, _line(c.get("claim")),
                                    _line(c.get("quote")), _line(c.get("loc")))
         for j in jobs for c in j.get("unadopted", [])])
+    repeated = data.get("repeated", [])
+    if repeated:
+        section("Not listed again", ["Findings you decided on before: %d, in %s. They come back only with new evidence." % (
+            len(repeated), ", ".join(sorted({r["report"] for r in repeated})))])
     section("New drafts (run mem accept once you have checked them)", ["- %s" % j["draft"] for j in jobs if j.get("draft")])
     section("Failed", ["- %s: %s" % (Path(j["note"] or j["session_file"]).stem, _line(j["error"]))
                    for j in jobs if j["status"] == "failed"])

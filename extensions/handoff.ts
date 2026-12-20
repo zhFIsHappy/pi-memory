@@ -47,8 +47,13 @@ export default function (pi: ExtensionAPI) {
 					parentSession,
 					withSession: (next) =>
 						next.sendUserMessage(
-							`Read the handoff note "${note}". Then run \`mem notes\` and read the wiki pages it lists that are ` +
-								"about this task; where they disagree, the newer statement counts. Then do what the note's resume prompt says.",
+							[
+								`Read the handoff note "${note}".`,
+								"Then run `mem notes` and read the wiki pages it lists that are about this task; where they disagree, the newer statement counts.",
+								"The note can be wrong or out of date: before you rely on a statement in it, check that it is still true and applies to this task.",
+								`If a detail is missing, search the session it came from; it is long, so do not read it whole: "${parentSession}".`,
+								"Then do what the note's resume prompt says.",
+							].join("\n"),
 						),
 				});
 			} catch (e) {

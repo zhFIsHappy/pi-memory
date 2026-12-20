@@ -52,7 +52,7 @@ A project is a git repository; all its worktrees count as the same one. Outside 
 
 ## Outdated notes
 
-`mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. `mem apply REPORT --only 1,3` also records the other numbers as skipped, and `--none` skips all; `mem stats` adds this up. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
+`mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. `mem apply REPORT --only 1,3` also records the other numbers as skipped, and `--none` skips all; `mem stats` adds this up. What you adopted or skipped is not reported again unless there is new evidence. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
 
 ## Config
 
