@@ -64,6 +64,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.bin / "mem").resolve(), ROOT / "bin/mem")
         for s in ("handoff", "pickup", "dream"):
             self.assertEqual((self.agent / "skills" / s).resolve(), ROOT / "skills" / s)
+        self.assertEqual((self.agent / "extensions/pi-memory-handoff.ts").resolve(), ROOT / "extensions/handoff.ts")
         self.assertIn(LINE, (self.agent / "AGENTS.md").read_text())
         self.assertFalse((self.home / ".pi").exists() or (self.home / ".local").exists()
                          or (self.home / ".agents").exists() or (self.home / ".config").exists())

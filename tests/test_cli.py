@@ -112,6 +112,40 @@ class NotesAndSearchTests(CliCase):
         _, out = self.mem("search", "needle", "--cwd", str(self.proj))
         self.assertNotIn(".jsonl", out)
 
+    def test_notes_of_one_session_are_printed_as_paths_only(self):
+        a = self.note("2026-12-01 2000 a.md", extra="session_id: s1\n")
+        b = self.note("2026-12-02 2000 b.md", self.home / "other", "session_id: s1\n")
+        self.note("2026-12-03 2000 c.md", extra="session_id: s10\n")
+        self.note("2026-12-04 2000 d.md")
+        self.assertEqual(self.mem("notes", "--session", "s1"), (0, "%s\n%s\n" % (b, a)))
+        self.assertEqual(self.mem("notes", "--session", "none"), (0, ""))
+
+    def test_notes_of_all_projects(self):
+        self.note("2026-12-01 2000 here.md")
+        self.note("2026-12-01 2000 there.md", self.home / "other")
+        self.assertNotIn("there", self.mem("notes", "--cwd", str(self.proj))[1])
+        out = self.mem("notes", "--cwd", str(self.proj), "--all-projects")[1]
+        self.assertIn("here", out)
+        self.assertIn("there", out)
+
+    def test_note_continued_by_a_newer_one_is_hidden(self):
+        self.note("2026-12-01 2000 first.md")
+        self.note("2026-12-02 2000 second.md", extra='continues: "[[2026-12-01 2000 first]]"\n')
+        self.note("2026-12-03 2000 third.md", extra="continues: 2026-12-02 2000 second\n")
+        self.note("2026-12-03 2000 alone.md")
+        args = ("notes", "--cwd", str(self.proj))
+        out = self.mem(*args)[1]
+        for name, shown in (("first", False), ("second", False), ("third", True), ("alone", True)):
+            self.assertEqual(name in out, shown, name)
+        self.assertIn("--all", out)
+        self.assertIn("first", self.mem(*args, "--all")[1])
+
+    def test_draft_does_not_hide_the_note_it_continues(self):
+        self.note("2026-12-01 2000 first.md")
+        draft = self.note("2026-12-02 2000 second.md", extra='continues: "[[2026-12-01 2000 first]]"\n')
+        notes.set_meta(draft, {"status": "draft"})
+        self.assertIn("first", self.mem("notes", "--cwd", str(self.proj))[1])
+
     def test_config_error_is_a_message_not_a_traceback(self):
         self.config.unlink()
         code, out = self.mem("notes")

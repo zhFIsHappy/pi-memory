@@ -198,6 +198,7 @@ def main(argv: List[str]) -> int:
         if not args.skills and os.path.realpath(str(shared)) == str(source):
             continue  # an earlier version linked it there, and Pi reads that folder too
         ok = _link(source, setup.skills / name, dry) and ok
+    ok = _link(ROOT / "extensions/handoff.ts", setup.agent / "extensions/pi-memory-handoff.ts", dry) and ok
     _guide(setup.agent, dry)
     if str(setup.bin) not in [str(_path(d)) for d in os.get_exec_path() if d]:
         print("Note: %s is not in PATH, so the mem command will not be found." % setup.bin)

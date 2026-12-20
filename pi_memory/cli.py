@@ -56,19 +56,35 @@ def cmd_link(cfg: Config, args) -> int:
     return 0
 
 
+def _continued(found: List[notes.Note]) -> set:
+    """Names of the notes that another note, unless it is a draft, says it continues."""
+    return {n.meta["continues"].strip("[]") for n in found
+            if n.meta.get("continues") and n.meta.get("status") != "draft"}
+
+
 def cmd_notes(cfg: Config, args) -> int:
-    found = [n for n in notes.list_notes(cfg.notes_dir)
-             if projects.same_project(n.meta.get("project", ""), args.cwd)]
+    found = notes.list_notes(cfg.notes_dir)
+    if args.session:  # for scripts: paths only, newest first
+        for n in found:
+            if n.meta.get("session_id") == args.session:
+                print(n.path)
+        return 0
+    continued = _continued(found)
+    if not args.all_projects:
+        found = [n for n in found if projects.same_project(n.meta.get("project", ""), args.cwd)]
     if not found:
         print("No notes for this project yet.")
     closed = [n for n in found if n.meta.get("status") in CLOSED]
-    for n in found if args.all else [n for n in found if n not in closed]:
+    old_links = [n for n in found if n not in closed and n.path.stem in continued]
+    for n in found if args.all else [n for n in found if n not in closed + old_links]:
         age = _age(n)
         old = ", %d days old, check that it is still true" % age \
             if age > cfg.old_after_days and n not in closed else ""
         print("%s  [%s%s]  %s\n  %s" % (_date(n), n.meta.get("status", "?"), old, n.path.stem, n.path))
     if closed and not args.all:
         print("Hidden because they are done or superseded: %d. Show them with mem notes --all" % len(closed))
+    if old_links and not args.all:
+        print("Hidden because a newer note continues them: %d. Show them with mem notes --all" % len(old_links))
     pages = wiki.pages_about(cfg, [str(n.path) for n in found])
     if pages:
         print("Wiki pages drawing on these notes:")
@@ -237,7 +253,9 @@ def _parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_link)
     p = sub.add_parser("notes", help="list notes for the current project")
     p.add_argument("--cwd", default=os.getcwd())
-    p.add_argument("--all", action="store_true", help="include done and superseded notes")
+    p.add_argument("--all", action="store_true", help="include done, superseded and continued notes")
+    p.add_argument("--all-projects", action="store_true", help="not only the current project")
+    p.add_argument("--session", metavar="ID", help="print only the paths of the notes of this session")
     p.set_defaults(func=cmd_notes)
     p = sub.add_parser("search", help="search the current project's session text")
     p.add_argument("query")

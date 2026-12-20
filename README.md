@@ -14,13 +14,13 @@ Check what it prints, then run the same command without `--dry-run`. With `--run
 
 Nothing about your computer is assumed. The installer asks Pi's own settings (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `sessionDir`) and your `PATH` where things are. If it cannot find something, it changes nothing and tells you which option to add. `./install.sh --help` lists them all.
 
-It writes a config file, links `mem` into a folder in your `PATH`, links three skills into Pi's skills folder, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`, then run `./install.sh` again to link new skills; it keeps your config.
+It writes a config file, links `mem` into a folder in your `PATH`, links three skills and the `/handoff` command into Pi's folders, and adds a short guide to Pi's user instructions. It never replaces existing files with the same name. The links point into this folder, so don't move or delete it. Update with `git pull`, then run `./install.sh` again to link new skills; it keeps your config.
 
 ## Commands
 
 | Command | What it does | Changes notes? |
 |---|---|---|
-| `mem notes [--all]` | List the current project's open notes and wiki pages | No |
+| `mem notes [--all] [--all-projects]` | List the current project's open notes and wiki pages; a note that a newer one `continues` is hidden | No |
 | `mem search WORD` | Search the current project's session text | No |
 | `mem link [--apply]` | Match older notes to sessions | Only with `--apply`, and only unique matches |
 | `mem dream [--dry-run] [--session ID]` | Check notes, find outdated ones, and draft notes for sessions that have none | Never existing ones; creates new drafts |
@@ -30,7 +30,7 @@ It writes a config file, links `mem` into a folder in your `PATH`, links three s
 | `mem wiki [--dry-run]` | Update the wiki pages from the notes | No; writes only in the wiki folder |
 | `mem config [KEY]` | Show the settings in use | No |
 
-In Pi, say `handoff` to save the session as a note and `pickup` in a new session to continue from it. `/skill:dream` runs the checks. Session files are never written to.
+In Pi, `/handoff what comes next` saves the session as a note and continues from that note in a new session. The note is found by session id, so sessions running in parallel don't get mixed up. To continue later, say `handoff` to only save the note, and `pickup` in a new session: it takes this project's open note, or asks if there are several. `/skill:dream` runs the checks. Session files are never written to.
 
 `mem dream` sends session and note text, and `mem wiki` sends note text, to the model you configure. Make sure that is allowed for your data.
 
@@ -83,6 +83,8 @@ The config file is `$MEM_CONFIG` if set, otherwise `pi-memory/config.json` in `$
 ```bash
 python3 -m unittest discover -s tests -t .
 ```
+
+The tests of `/handoff` run your real Pi against a fake model on your computer, and are skipped if Pi does not start. Tested with Pi 1.3.0.
 
 ## Third party
 
