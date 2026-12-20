@@ -387,7 +387,8 @@ class NotesCommandTests(WikiCase):
             self.add(day, name, fact("Elsewhere", name + name), project=self.home / "other")
         self.build()
         out = self.mem("notes", "--cwd", str(self.proj))[1]
-        self.assertIn(str(self.wiki / "S.md"), out)
+        self.assertIn("%s\n    about S\n" % (self.wiki / "S.md"), out)
+        self.assertIn("read the ones about your task", out)
         self.assertNotIn("Elsewhere", out)
 
 

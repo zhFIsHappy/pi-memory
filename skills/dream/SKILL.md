@@ -17,7 +17,7 @@ disable-model-invocation: true
    - unadopted candidates worth a second look; one of these may be a real error
    - statements a newer note has made outdated, and notes it proposes to close as done or superseded; status changes are written only for numbers the user picks
    - drafts created, failures, sessions too long to draft, files it could not read, and whether it stopped early
-4. Ask which numbers to apply. Then run `mem apply REPORT --only 1,3`, once per report.
+4. Ask which numbers to apply. Then run `mem apply REPORT --only 1,3`, once per report. If they want none, run `mem apply REPORT --none`, so that `mem stats` can show how often the findings are useful. If they have not decided, run neither.
 5. For each draft the user approves, run `mem accept NOTE`.
 6. Run `mem wiki --dry-run` and tell the user how much it would read. After a yes, run `mem wiki --yes`, then say which pages it left alone or could not update. Never edit inside the marked block of a wiki page.
 

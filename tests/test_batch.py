@@ -209,6 +209,64 @@ class AuditMergeTests(BatchCase):
         self.assertEqual(report.apply(path, [2]), 1)
         self.assertIn("port is 443", n.read_text())
 
+    def decided(self, path):
+        d = self.data(path)
+        return d.get("adopted"), d.get("skipped")
+
+    def findings(self, *corrections):
+        """A finished report with one finding per correction, the last one reworded by the audit."""
+        _, n = self.pair("a")
+        rep = report.Report(self.cfg.state_dir / "reports")
+        found = [dream.Finding("port is 80", c, "now port 90", "L4") for c in corrections]
+        rep.add_findings(n, found[:-1], "check")
+        rep.add_findings(n, found[-1:], "audit_same")
+        rep.data["finished"] = True
+        rep.save()
+        return rep.path
+
+    def test_picking_numbers_records_the_others_as_skipped(self):
+        path = self.findings("one", "two", "three")
+        report.apply(path, [1, 99])
+        self.assertEqual(self.decided(path), ([1], [2, 3]))
+
+    def test_number_picked_later_is_no_longer_skipped(self):
+        path = self.findings("one", "two", "three")
+        report.apply(path, [1])
+        report.apply(path, [3])
+        self.assertEqual(self.decided(path), ([1, 3], [2]))
+
+    def test_applying_everything_leaves_items_it_does_not_cover_undecided(self):
+        path = self.findings("one", "two", "three")
+        report.apply(path)
+        self.assertEqual(self.decided(path), ([1, 2], []))
+
+    def test_applying_none_changes_no_note(self):
+        path = self.findings("one", "two")
+        before = self.snapshot(self.notes)
+        code, out = self.mem("apply", str(path), "--none")
+        self.assertEqual((code, self.decided(path)), (0, ([], [1, 2])))
+        self.assertEqual(self.snapshot(self.notes), before)
+
+    def test_finding_for_a_deleted_note_is_not_counted_as_adopted(self):
+        path = self.findings("one", "two")
+        next(self.notes.glob("*.md")).unlink()
+        report.apply(path, [1])
+        self.assertEqual(self.decided(path), ([], [2]))
+
+    def test_stats_add_up_all_reports(self):
+        code, out = self.mem("stats")
+        self.assertEqual(code, 0)
+        self.assertIn("No findings yet", out)
+        report.apply(self.findings("one", "two", "three"), [1])
+        self.findings("four", "five")
+        (self.cfg.state_dir / "reports/broken.json").write_text("{")
+        code, out = self.mem("stats")
+        self.assertEqual(code, 0)
+        rows = [" ".join(line.split()) for line in out.splitlines()]
+        self.assertIn("Errors found: 3 reported, 1 adopted, 1 skipped, 1 undecided", rows)
+        self.assertIn("Corrected differently by the audit: 2 reported, 0 adopted, 1 skipped, 1 undecided", rows)
+        self.assertIn("Total: 5 reported, 1 adopted, 2 skipped, 2 undecided", rows)
+
     def test_unverified_evidence_is_marked_in_report_and_note(self):
         self.cfg.audit_every = 1
         _, n = self.pair("a")

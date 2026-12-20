@@ -87,9 +87,9 @@ def cmd_notes(cfg: Config, args) -> int:
         print("Hidden because a newer note continues them: %d. Show them with mem notes --all" % len(old_links))
     pages = wiki.pages_about(cfg, [str(n.path) for n in found])
     if pages:
-        print("Wiki pages drawing on these notes:")
-        for path in pages:
-            print("  %s" % path)
+        print("Wiki pages drawing on these notes; read the ones about your task before you start:")
+        for path, summary in pages:
+            print("  %s%s" % (path, "\n    " + summary if summary else ""))
     return 0
 
 
@@ -161,12 +161,22 @@ def cmd_dream(cfg: Config, args) -> int:
 def cmd_apply(cfg: Config, args) -> int:
     path = Path(args.report).expanduser().with_suffix(".json")
     try:
-        only = [int(x) for x in args.only.split(",")] if args.only is not None else None
+        only = [] if args.none else [int(x) for x in args.only.split(",")] if args.only is not None else None
         count = report.apply(path, only)
     except (OSError, ValueError, KeyError) as e:
         print("Cannot apply %s: %s" % (path, e), file=sys.stderr)
         return 1
     print("Changes written: %d" % count)
+    return 0
+
+
+def cmd_stats(cfg: Config, args) -> int:
+    rows = report.stats(cfg.state_dir / "reports")
+    if not rows:
+        print("No findings yet.")
+        return 0
+    for title, *n in rows + [("Total", *(sum(column) for column in list(zip(*rows))[1:]))]:
+        print("%-36s %d reported, %d adopted, %d skipped, %d undecided" % (title + ":", *n, n[0] - n[1] - n[2]))
     return 0
 
 
@@ -268,8 +278,12 @@ def _parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_dream)
     p = sub.add_parser("apply", help="write corrections and status changes from a report to the notes")
     p.add_argument("report")
-    p.add_argument("--only", help="numbers separated by commas, e.g. 1,3; default is all, except reworded audit items and status changes")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--none", action="store_true", help="change nothing, and record that you skipped everything")
+    group.add_argument("--only", help="numbers separated by commas, e.g. 1,3; default is all, except reworded audit items and status changes")
     p.set_defaults(func=cmd_apply)
+    p = sub.add_parser("stats", help="show how many reported findings you adopted or skipped")
+    p.set_defaults(func=cmd_stats)
     p = sub.add_parser("accept", help="turn a draft into a regular note")
     p.add_argument("note")
     p.set_defaults(func=cmd_accept)

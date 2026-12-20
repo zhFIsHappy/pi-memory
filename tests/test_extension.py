@@ -138,6 +138,7 @@ class HandoffCommandTests(unittest.TestCase):
         self.assertTrue(any("do the tests" in text_of(m) for m in first))
         said = [text_of(m) for m in last if m["role"] == "user"]
         self.assertTrue(any(mine in s for s in said), said)
+        self.assertTrue(any("mem notes" in s and "wiki" in s for s in said), said)
         self.assertFalse(any("# Handoff to Obsidian" in s or "other.md" in s for s in said), said)
         children = [h for h in self.heads() if h.get("parentSession")]
         self.assertEqual(len(children), 1)

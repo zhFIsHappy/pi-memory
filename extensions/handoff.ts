@@ -46,7 +46,10 @@ export default function (pi: ExtensionAPI) {
 				await ctx.newSession({
 					parentSession,
 					withSession: (next) =>
-						next.sendUserMessage(`Read the handoff note "${note}" and do what its resume prompt says.`),
+						next.sendUserMessage(
+							`Read the handoff note "${note}". Then run \`mem notes\` and read the wiki pages it lists that are ` +
+								"about this task; where they disagree, the newer statement counts. Then do what the note's resume prompt says.",
+						),
 				});
 			} catch (e) {
 				ctx.ui.notify(`Handoff failed: ${e instanceof Error ? e.message : e}`, "error");

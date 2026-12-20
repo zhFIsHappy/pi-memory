@@ -326,11 +326,11 @@ def sync(cfg: Config, wiki: Wiki, files: dream.Files) -> List[Path]:
     return left
 
 
-def pages_about(cfg: Config, note_paths: List[str]) -> List[Path]:
-    """Existing pages that draw on any of these notes."""
+def pages_about(cfg: Config, note_paths: List[str]) -> List[Tuple[Path, str]]:
+    """Existing pages that draw on any of these notes, with what each is about."""
     if cfg.wiki_dir is None:
         return []
     wiki, wanted = Wiki(cfg), set(note_paths)
-    found = [cfg.wiki_dir / (wiki.pages[k]["title"] + ".md") for k, fs in sorted(wiki.shared().items())
+    found = [(cfg.wiki_dir / (wiki.pages[k]["title"] + ".md"), wiki.pages[k]["summary"]) for k, fs in sorted(wiki.shared().items())
              if wanted & {f["note"] for f in fs}]
-    return [p for p in found if p.is_file()]
+    return [(path, summary) for path, summary in found if path.is_file()]

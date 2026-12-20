@@ -25,6 +25,7 @@ It writes a config file, links `mem` into a folder in your `PATH`, links three s
 | `mem link [--apply]` | Match older notes to sessions | Only with `--apply`, and only unique matches |
 | `mem dream [--dry-run] [--session ID]` | Check notes, find outdated ones, and draft notes for sessions that have none | Never existing ones; creates new drafts |
 | `mem apply REPORT --only 1,3` | Write the chosen corrections and status changes | Appends corrections and sets `status`; existing text stays as it is |
+| `mem stats` | Show how many findings you adopted, skipped or have not decided on | No |
 | `mem accept NOTE` | Turn a draft into a regular note | Only `status` |
 | `mem status NOTE STATUS [--by NEWER]` | Close or reopen a note yourself | Only `status` and `superseded_by` |
 | `mem wiki [--dry-run]` | Update the wiki pages from the notes | No; writes only in the wiki folder |
@@ -51,7 +52,7 @@ A project is a git repository; all its worktrees count as the same one. Outside 
 
 ## Outdated notes
 
-`mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
+`mem dream` compares each new note with up to 8 older open notes of the same project or with a shared tag. It proposes closing notes that are done or superseded, and correcting statements that are no longer true. Nothing is written until you pick numbers with `mem apply`. `mem notes` hides closed notes and marks open ones older than `old_after_days`. `mem apply REPORT --only 1,3` also records the other numbers as skipped, and `--none` skips all; `mem stats` adds this up. You can also set a status yourself: `mem status NOTE done`, or `mem status NOTE superseded --by NEWER`.
 
 ## Config
 

@@ -3,9 +3,10 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .notes import atomic_write, read_raw, set_status
+from .warn import skipped as skipped_file
 
 _SECTION = re.compile(r"^## Corrections[ \t]*\r?$.*?(?=^## |\Z)", re.S | re.M)
 
@@ -114,12 +115,13 @@ def render(data: dict) -> str:
 def apply(report_path: Path, only: Optional[List[int]] = None) -> int:
     """Append chosen corrections to their notes, or set their status. Body text is never changed."""
     data = json.loads(Path(report_path).read_text(encoding="utf-8"))
-    today, written = datetime.now().strftime("%Y-%m-%d"), 0
+    today, written, adopted = datetime.now().strftime("%Y-%m-%d"), 0, set()
     for f in data["findings"]:
         path = Path(f["note"])
         wanted = f["source"] not in ("audit_same", "status") if only is None else f["id"] in only
         if not wanted or not path.exists():
             continue
+        adopted.add(f["id"])
         if f.get("status"):
             written += set_status(path, f["status"], Path(f["by"]) if f["status"] == "superseded" else None)
             continue
@@ -140,4 +142,37 @@ def apply(report_path: Path, only: Optional[List[int]] = None) -> int:
             text = raw + gap + "## Corrections" + newline * 2 + bullet
         atomic_write(path, text)
         written += 1
+    _decide(Path(report_path), data, adopted, only)
     return written
+
+
+def _decide(path: Path, data: dict, adopted: set, only: Optional[List[int]]) -> None:
+    """Remember what the user took. Picking numbers is also a decision against the others."""
+    adopted = adopted | set(data.get("adopted", []))
+    skipped = set(data.get("skipped", []))
+    if only is not None:
+        skipped |= {f["id"] for f in data["findings"]} - set(only)
+    data["adopted"], data["skipped"] = sorted(adopted), sorted(skipped - adopted)
+    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=1))
+
+
+KINDS = (("check", "Errors found"), ("audit", "Found only by the audit"),
+         ("audit_same", "Corrected differently by the audit"),
+         ("newer", "Outdated by a newer note"), ("status", "Notes to close"))
+
+
+def stats(directory: Path) -> List[Tuple[str, int, int, int]]:
+    """(kind, reported, adopted, skipped) over all reports, for the kinds that occur."""
+    count = {source: [0, 0, 0] for source, _ in KINDS}
+    for path in sorted(directory.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            skipped_file(path, e)
+            continue
+        for f in data["findings"]:
+            row = count[f["source"]]
+            row[0] += 1
+            row[1] += f["id"] in data.get("adopted", [])
+            row[2] += f["id"] in data.get("skipped", [])
+    return [(title, *count[source]) for source, title in KINDS if count[source][0]]
